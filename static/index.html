@@ -768,7 +768,7 @@ function makePeer(pid,name){
   if(!callS||pid===callS.pid)return null;
   if(peers.has(pid))return peers.get(pid);
   const pc=new RTCPeerConnection({iceServers:ICE});
-  const peer={pid,name:name||'friend',pc,stream:null,polite:(callS.pid>pid),makingOffer:false,ignoreOffer:false,screenSender:null,wasCam:false};
+  const peer={pid,name:name||'friend',pc,stream:null,polite:(callS.pid>pid),makingOffer:false,ignoreOffer:false,screenSender:null,wasCam:false,pendingCands:[]};
   peers.set(pid,peer);
   if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
   pc.onicecandidate=e=>{if(e.candidate)gsendTo(pid,'ice',{cand:e.candidate});};
@@ -819,9 +819,9 @@ async function onSignal(S,p){
     const peer=peers.get(p.from)||makePeer(p.from,p.name);if(!peer)return;const pc=peer.pc;const desc=p.desc;
     const collision=desc.type==='offer'&&(peer.makingOffer||pc.signalingState!=='stable');
     peer.ignoreOffer=!peer.polite&&collision;if(peer.ignoreOffer)return;
-    try{await pc.setRemoteDescription(desc);if(desc.type==='offer'){await pc.setLocalDescription();await gsendTo(p.from,'desc',{desc:pc.localDescription});}}catch(e){}
+    try{await pc.setRemoteDescription(desc);for(const c of peer.pendingCands){try{await pc.addIceCandidate(c);}catch(e){}}peer.pendingCands=[];if(desc.type==='offer'){await pc.setLocalDescription();await gsendTo(p.from,'desc',{desc:pc.localDescription});}}catch(e){}
     return;}
-  if(p.sub==='ice'){const peer=peers.get(p.from);if(peer){try{await peer.pc.addIceCandidate(p.cand);}catch(e){}}return;}
+  if(p.sub==='ice'){const peer=peers.get(p.from)||makePeer(p.from,p.name);if(!peer)return;if(peer.pc.remoteDescription&&peer.pc.remoteDescription.type){try{await peer.pc.addIceCandidate(p.cand);}catch(e){}}else peer.pendingCands.push(p.cand);return;}
   if(p.sub==='leave'){dropPeer(p.from);return;}
 }
 function endCall(tell){stopRing();if(tell!==false)gbroadcast('leave');callActive=false;gInvite=null;
