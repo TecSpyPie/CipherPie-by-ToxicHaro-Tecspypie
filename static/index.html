@@ -184,8 +184,46 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
 .msg .bd a.lnk{color:var(--cyan);text-decoration:underline;word-break:break-all}
 .msg.me .bd a.lnk{color:#fff}
 #vol::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;cursor:pointer}
+
+/* desktop social shell (wide screens only) */
+.deskonly{display:none}
+.srch-hide{display:none!important}
+@media(min-width:1000px){
+  .deskonly{display:flex}
+  #deskTop{position:fixed;top:0;left:0;right:0;height:56px;z-index:45;background:var(--panel);border-bottom:1px solid var(--line);align-items:center;gap:16px;padding:0 20px}
+  #deskTop .dt-brand{font-weight:800;font-size:18px;color:var(--cyan);letter-spacing:.3px}
+  #deskSearch{flex:1;max-width:420px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:20px;padding:9px 16px;font:inherit;outline:none}
+  #deskLeft{position:fixed;top:56px;left:0;bottom:0;width:220px;z-index:44;background:var(--panel);border-right:1px solid var(--line);flex-direction:column;gap:4px;padding:16px 10px}
+  #deskLeft button{display:flex;align-items:center;gap:12px;background:none;border:0;color:var(--ink);font:inherit;font-size:15px;font-weight:600;padding:11px 14px;border-radius:10px;cursor:pointer;text-align:left;width:100%}
+  #deskLeft button span{font-size:19px;width:22px;text-align:center}
+  #deskLeft button:hover{background:var(--line)}
+  #deskRight{position:fixed;top:56px;right:0;bottom:0;width:260px;z-index:44;background:var(--panel);border-left:1px solid var(--line);flex-direction:column;padding:16px 12px;overflow-y:auto}
+  #deskRight .dr-title{font-weight:700;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+  #deskContacts .dc{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px}
+  #deskContacts .dc:hover{background:var(--line)}
+  #deskContacts .av{width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:0 0 auto}
+  #deskContacts .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #deskContacts .dot{width:8px;height:8px;border-radius:50%;background:var(--green);margin-left:auto;flex:0 0 auto}
+  body{padding:56px 260px 0 220px;box-sizing:border-box}
+  #navbar{display:none!important}
+}
 </style>
 <script>try{var _t=localStorage.getItem('cp.theme');if(_t)document.documentElement.setAttribute('data-theme',_t);var _b=localStorage.getItem('cp.bubble');if(_b)document.documentElement.setAttribute('data-bubble',_b);}catch(e){}</script></head><body>
+<div id="deskTop" class="deskonly">
+  <div class="dt-brand">DaRkSiDeNeT</div>
+  <input id="deskSearch" type="search" placeholder="Search this room…" autocomplete="off">
+</div>
+<nav id="deskLeft" class="deskonly">
+  <button type="button" data-dnav="chats"><span>💬</span> Chats</button>
+  <button type="button" data-dnav="feed"><span>📰</span> Feed</button>
+  <button type="button" data-dnav="rooms"><span>🌐</span> Rooms</button>
+  <button type="button" data-dnav="new"><span>＋</span> New room</button>
+  <button type="button" data-dnav="settings"><span>⚙️</span> Settings</button>
+</nav>
+<aside id="deskRight" class="deskonly">
+  <div class="dr-title">In this room</div>
+  <div id="deskContacts"></div>
+</aside>
 
 <section id="pinlock" class="center hide">
   <div class="logo">🥧🔒</div><h1>DaRkSiDeNeT</h1><p class="sub">Enter your password to unlock the app.</p>
@@ -446,9 +484,19 @@ function updateHeader(){if(!active)return;$('#h-room').textContent=active.room;c
   $('#h-status').textContent=active.connected?(on?'encrypted · '+active.peers.length+' online':'waiting for others…'):'connecting…';
   $('#h-dot').style.background=active.connected?(on?'var(--green)':'var(--amber)'):'var(--red)';
   $('#btnVideo').disabled=!on;$('#btnVoice').disabled=!on;}
+function renderDeskContacts(){const box=document.getElementById('deskContacts');if(!box)return;box.innerHTML='';if(!active)return;
+  const names=(active.peers&&active.peers.length)?active.peers:[active.name];
+  names.forEach(n=>{const me=n===active.name;const row=document.createElement('div');row.className='dc';
+    const ini=((n||'?').trim().charAt(0)||'?').toUpperCase();
+    row.innerHTML='<div class="av">'+esc(ini)+'</div><div class="nm">'+esc(me?n+' (you)':n)+'</div><div class="dot"></div>';
+    box.appendChild(row);});}
+function searchMessages(q){if(!active||!active.msgsEl)return;q=(q||'').trim().toLowerCase();
+  const items=active.msgsEl.querySelectorAll('.msg, .sys');let first=null;
+  items.forEach(el=>{if(!q){el.classList.remove('srch-hide');return;}const hit=el.textContent.toLowerCase().includes(q);el.classList.toggle('srch-hide',!hit);if(hit&&!first)first=el;});
+  if(q&&first)first.scrollIntoView({block:'center'});}
 function updateOnline(){const bar=$('#online');if(!active){bar.classList.add('hide');return;}bar.classList.remove('hide');bar.innerHTML='';
   const list=active.peers.length?active.peers:[active.name];
-  list.forEach(n=>{const c=document.createElement('span');c.className='uchip';c.innerHTML='<span class="d"></span>';c.append(n===active.name?n+' (you)':n);bar.appendChild(c);});}
+  list.forEach(n=>{const c=document.createElement('span');c.className='uchip';c.innerHTML='<span class="d"></span>';c.append(n===active.name?n+' (you)':n);bar.appendChild(c);});renderDeskContacts();}
 function switchTo(S){active=S;tabs.forEach(x=>{x.msgsEl.classList.toggle('hide',x!==S||feedOpen);x.tabBtn.classList.toggle('on',x===S);});
   S.unread=0;updateTab(S);updateHeader();updateOnline();$('#safetyCode').textContent=S.safety;$('#ttlSel').value=String(S.ttl);
   if(feedOpen)fetchFeed();$('#text').focus();}
@@ -828,6 +876,8 @@ $('#btnVideo').onclick=()=>startCall(true);$('#btnVoice').onclick=()=>startCall(
 $('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;$('#ccHang').onclick=()=>endCall();
 $('#vol').oninput=e=>{const v=(+e.target.value)/100;document.querySelectorAll('#gtiles video').forEach(el=>{if(!el.closest('#gtile-self'))el.volume=v;});$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
 $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
+document.querySelectorAll('#deskLeft button').forEach(b=>{b.onclick=()=>{const d=b.dataset.dnav;if(d==='new')showSetup(true);else navGo(d);};});
+(function(){const ds=document.getElementById('deskSearch');if(ds)ds.oninput=e=>searchMessages(e.target.value);})();
 $('#menuBtn').onclick=openMenu;$('#menuClose').onclick=closeMenu;$('#menu').addEventListener('click',e=>{if(e.target.id==='menu')closeMenu();});
 $('#ttlSel').onchange=e=>{if(active)active.ttl=parseInt(e.target.value,10)||0;};
 $('#shareBtn').onclick=showShare;
