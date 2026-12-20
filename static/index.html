@@ -207,6 +207,22 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
   body{padding:56px 260px 0 220px;box-sizing:border-box}
   #navbar{display:none!important}
 }
+
+/* stories */
+#storyStrip{display:flex;gap:10px;padding:12px;overflow-x:auto;border-bottom:1px solid var(--line);flex:0 0 auto}
+#storyStrip .story{flex:0 0 auto;width:66px;text-align:center;cursor:pointer}
+#storyStrip .ring{width:60px;height:60px;border-radius:50%;padding:3px;background:linear-gradient(45deg,var(--accent),var(--cyan));margin:0 auto;box-sizing:border-box}
+#storyStrip .ring>div{width:100%;height:100%;border-radius:50%;background:var(--panel);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;overflow:hidden}
+#storyStrip .ring img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+#storyStrip .add .ring{background:var(--line)}
+#storyStrip .slabel{font-size:11px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+#storyView{position:fixed;inset:0;z-index:60;background:#000d;display:flex;align-items:center;justify-content:center;padding:24px}
+#storyView .card{max-width:420px;width:100%;background:var(--panel);border-radius:16px;padding:20px;border:1px solid var(--line)}
+#storyView .sv-who{font-weight:700;margin-bottom:2px}
+#storyView .sv-t{font-size:12px;color:var(--dim);margin-bottom:12px}
+#storyView .sv-text{font-size:17px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+#storyView img{max-width:100%;border-radius:12px;margin-top:10px}
+#storyView .sv-close{margin-top:16px;width:100%;padding:10px;border:0;border-radius:10px;background:var(--line);color:var(--ink);font:inherit;cursor:pointer}
 </style>
 <script>try{var _t=localStorage.getItem('cp.theme');if(_t)document.documentElement.setAttribute('data-theme',_t);var _b=localStorage.getItem('cp.bubble');if(_b)document.documentElement.setAttribute('data-bubble',_b);}catch(e){}</script></head><body>
 <div id="deskTop" class="deskonly">
@@ -278,6 +294,7 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
 
 <!-- feed view -->
 <div id="feedview" class="hide">
+  <div id="storyStrip"></div>
   <div id="feedlist"></div>
   <div class="bar">
     <input id="feedFileInput" type="file" class="hide" accept="image/*,video/*,audio/*,.pdf,.txt,.zip,.doc,.docx">
@@ -287,6 +304,8 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
     <button class="circbtn" id="feedPost" style="background:var(--cyan);color:#06121f">▲</button>
   </div>
 </div>
+
+<div id="storyView" class="hide"></div>
 
 <!-- chat input -->
 <div id="emojibar" class="hide">
@@ -626,15 +645,31 @@ function toggleFeedView(){feedOpen=!feedOpen;$('#feedToggle').classList.toggle('
   if(feedOpen){fetchFeed();feedPoll=setInterval(()=>{if(feedOpen&&!document.hidden)fetchFeed();},8000);}
   else{clearInterval(feedPoll);feedPoll=null;}
 }
+let _stories=[];
+function renderStories(stories){_stories=stories||[];const strip=$('#storyStrip');if(!strip)return;strip.innerHTML='';
+  const add=document.createElement('div');add.className='story add';add.innerHTML='<div class="ring"><div>+</div></div><div class="slabel">Your story</div>';add.onclick=addStory;strip.appendChild(add);
+  _stories.forEach((st,i)=>{const d=document.createElement('div');d.className='story';const ini=((st.name||'?').trim().charAt(0)||'?').toUpperCase();
+    const inner=(st.file&&(st.file.mime||'').startsWith('image/'))?'<img src="data:'+st.file.mime+';base64,'+st.file.data+'">':esc(ini);
+    d.innerHTML='<div class="ring"><div>'+inner+'</div></div><div class="slabel">'+esc((st.name||'friend').split(' ')[0])+'</div>';
+    d.onclick=()=>openStory(i);strip.appendChild(d);});
+}
+function openStory(i){const st=_stories[i];if(!st)return;const v=$('#storyView');
+  v.innerHTML='<div class="card"><div class="sv-who">'+esc(st.name||'friend')+'</div><div class="sv-t">'+new Date(st.t).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</div>'+(st.text?'<div class="sv-text">'+esc(st.text)+'</div>':'')+((st.file&&(st.file.mime||'').startsWith('image/'))?'<img src="data:'+st.file.mime+';base64,'+st.file.data+'">':'')+'<button class="sv-close">Close</button></div>';
+  v.classList.remove('hide');v.querySelector('.sv-close').onclick=()=>v.classList.add('hide');v.onclick=e=>{if(e.target===v)v.classList.add('hide');};
+}
+async function addStory(){const S=active;if(!S)return;const t=prompt('Share a story \u2014 your room sees it for 24 hours:');if(t===null)return;const txt=t.trim();if(!txt)return;
+  const ok=await feedSend({k:'story',id:Math.random().toString(36).slice(2),text:txt,name:S.name});if(ok)fetchFeed();else alert('Could not post your story.');}
 async function fetchFeed(){const S=active;if(!S)return;
   let items=[];
   try{const r=await fetch('/feed?room='+encodeURIComponent(S.room));items=(await r.json()).items||[];}catch(e){$('#feedlist').innerHTML='<div class="feedempty">Couldn\'t reach the feed — check your connection.</div>';return;}
-  const posts=new Map();
+  const posts=new Map();const stories=[];
   for(const it of items){let inner;try{inner=await decEnv(S.key,it);}catch(e){continue;}
-    if(inner.k==='post')posts.set(inner.id,{id:inner.id,text:inner.text,name:inner.name,file:inner.file,t:it._t,comments:[],reacts:{}});
+    if(inner.k==='story'){if((it._t||0)>Date.now()-86400000)stories.push({id:inner.id,name:inner.name,text:inner.text,file:inner.file,t:it._t});}
+    else if(inner.k==='post')posts.set(inner.id,{id:inner.id,text:inner.text,name:inner.name,file:inner.file,t:it._t,comments:[],reacts:{}});
     else if(inner.k==='comment'){const p=posts.get(inner.postId);if(p)p.comments.push({name:inner.name,text:inner.text,t:it._t});}
     else if(inner.k==='react'){const p=posts.get(inner.postId);if(p)p.reacts[inner.name]=inner.val;}
   }
+  renderStories(stories.sort((a,b)=>b.t-a.t));
   renderFeed([...posts.values()].sort((a,b)=>b.t-a.t));
 }
 function renderFeed(posts){const L=$('#feedlist');L.innerHTML='';
