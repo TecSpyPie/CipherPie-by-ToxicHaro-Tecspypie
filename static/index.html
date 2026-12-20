@@ -223,6 +223,19 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
 #storyView .sv-text{font-size:17px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 #storyView img{max-width:100%;border-radius:12px;margin-top:10px}
 #storyView .sv-close{margin-top:16px;width:100%;padding:10px;border:0;border-radius:10px;background:var(--line);color:var(--ink);font:inherit;cursor:pointer}
+
+/* pop-out chat window (desktop) */
+#chatDock{display:contents}
+.deskbtn{display:none}
+@media(min-width:1000px){
+  .deskbtn{display:inline-flex}
+  #chatDock{display:flex;flex-direction:column;position:fixed;right:284px;bottom:0;width:360px;height:72vh;max-height:580px;z-index:35;background:var(--bg);border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;overflow:hidden;box-shadow:0 10px 44px #000b}
+  #chatDock>#hdr{border-radius:14px 14px 0 0}
+  #chatDock>#msgwrap{min-height:0}
+  #chatDock.mini{height:auto}
+  #chatDock.mini>#tabs,#chatDock.mini>#online,#chatDock.mini>#warn,#chatDock.mini>#msgwrap,#chatDock.mini>#typing,#chatDock.mini>#emojibar,#chatDock.mini>#bar{display:none!important}
+  #chatDock:has(> #hdr.hide){display:none}
+}
 </style>
 <script>try{var _t=localStorage.getItem('cp.theme');if(_t)document.documentElement.setAttribute('data-theme',_t);var _b=localStorage.getItem('cp.bubble');if(_b)document.documentElement.setAttribute('data-bubble',_b);}catch(e){}</script></head><body>
 <div id="deskTop" class="deskonly">
@@ -284,6 +297,7 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
   <button class="callbtn" id="btnVoice" title="Voice call" disabled>📞</button>
   <button class="iconbtn" id="clearChat" title="Clear this chat">🧹</button>
   <button class="iconbtn hide" id="menuBtn" title="Menu">⋯</button>
+  <button class="iconbtn deskbtn" id="chatMin" title="Minimise chat">–</button>
   <button class="iconbtn" id="leave" title="Close this room">✕</button>
 </header>
 <div id="tabs" class="tabbar hide"><button id="addTab">＋ Room</button></div>
@@ -911,6 +925,12 @@ $('#btnVideo').onclick=()=>startCall(true);$('#btnVoice').onclick=()=>startCall(
 $('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;$('#ccHang').onclick=()=>endCall();
 $('#vol').oninput=e=>{const v=(+e.target.value)/100;document.querySelectorAll('#gtiles video').forEach(el=>{if(!el.closest('#gtile-self'))el.volume=v;});$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
 $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
+(function(){var ids=['hdr','tabs','online','warn','msgwrap','typing','emojibar','bar'];
+  var first=document.getElementById('hdr');if(!first||!first.parentNode)return;
+  var dock=document.createElement('div');dock.id='chatDock';first.parentNode.insertBefore(dock,first);
+  ids.forEach(function(id){var el=document.getElementById(id);if(el)dock.appendChild(el);});
+  var mn=document.getElementById('chatMin');if(mn)mn.onclick=function(){dock.classList.toggle('mini');};
+})();
 document.querySelectorAll('#deskLeft button').forEach(b=>{b.onclick=()=>{const d=b.dataset.dnav;if(d==='new')showSetup(true);else navGo(d);};});
 (function(){const ds=document.getElementById('deskSearch');if(ds)ds.oninput=e=>searchMessages(e.target.value);})();
 $('#menuBtn').onclick=openMenu;$('#menuClose').onclick=closeMenu;$('#menu').addEventListener('click',e=>{if(e.target.id==='menu')closeMenu();});
