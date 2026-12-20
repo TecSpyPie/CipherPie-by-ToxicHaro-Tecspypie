@@ -768,13 +768,13 @@ function makePeer(pid,name){
   if(!callS||pid===callS.pid)return null;
   if(peers.has(pid))return peers.get(pid);
   const pc=new RTCPeerConnection({iceServers:ICE});
-  const peer={pid,name:name||'friend',pc,stream:null,polite:(callS.pid>pid),makingOffer:false,ignoreOffer:false,screenSender:null,wasCam:false,pendingCands:[]};
+  const peer={pid,name:name||'friend',pc,stream:null,polite:(callS.pid>pid),makingOffer:false,ignoreOffer:false,screenSender:null,wasCam:false,pendingCands:[],renegotiate:false};
   peers.set(pid,peer);
   if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
   pc.onicecandidate=e=>{if(e.candidate)gsendTo(pid,'ice',{cand:e.candidate});};
-  pc.onnegotiationneeded=async()=>{try{peer.makingOffer=true;await pc.setLocalDescription();await gsendTo(pid,'desc',{desc:pc.localDescription});}catch(e){}finally{peer.makingOffer=false;}};
+  pc.onnegotiationneeded=async()=>{if(!(callS.pid>pid||peer.renegotiate))return;try{peer.makingOffer=true;await pc.setLocalDescription();await gsendTo(pid,'desc',{desc:pc.localDescription});}catch(e){}finally{peer.makingOffer=false;}};
   pc.ontrack=e=>{stopRing();peer.stream=e.streams[0];attachTile(peer);setCallState();};
-  pc.onconnectionstatechange=()=>{const st=pc.connectionState;if(st==='failed'||st==='closed')dropPeer(pid);else setCallState();};
+  pc.onconnectionstatechange=()=>{const st=pc.connectionState;if(st==='connected')peer.renegotiate=true;if(st==='failed'||st==='closed')dropPeer(pid);else setCallState();};
   addTile(peer);return peer;
 }
 function dropPeer(pid){const peer=peers.get(pid);if(!peer)return;try{peer.pc.close();}catch(e){}peers.delete(pid);removeTile(pid);
@@ -813,8 +813,9 @@ async function onSignal(S,p){
     $('#inName').textContent=(p.name||'Friend')+' \u00b7 '+S.room;$('#inKind').textContent=(p.video?'Incoming group video call\u2026':'Incoming group call\u2026');
     $('#incoming').classList.remove('hide');startRing();try{navigator.vibrate&&navigator.vibrate([500,300,500,300,500]);}catch(e){}return;}
   if(!callActive||S!==callS||p.from===callS.pid)return;
-  if(p.sub==='joincall'){makePeer(p.from,p.name);return;}
+  if(p.sub==='joincall'){makePeer(p.from,p.name);gsendTo(p.from,'present',{});return;}
   if(p.to&&p.to!==callS.pid)return;
+  if(p.sub==='present'){makePeer(p.from,p.name);return;}
   if(p.sub==='desc'){
     const peer=peers.get(p.from)||makePeer(p.from,p.name);if(!peer)return;const pc=peer.pc;const desc=p.desc;
     const collision=desc.type==='offer'&&(peer.makingOffer||pc.signalingState!=='stable');
