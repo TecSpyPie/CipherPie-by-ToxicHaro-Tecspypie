@@ -127,6 +127,10 @@ header .st{font-size:12px;color:var(--dim)}
 #callControls{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;gap:14px;justify-content:center;padding:22px 16px calc(26px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000c);flex-wrap:wrap}
 .cc{border:0;border-radius:50%;width:56px;height:56px;font-size:22px;cursor:pointer;background:rgba(255,255,255,.16);color:#fff}
 .cc.off{background:#fff;color:#111}.cc.hang{background:var(--red);color:#fff}
+#gtiles{position:absolute;inset:0;display:grid;gap:4px;padding:4px;align-content:stretch;background:#05070f}
+.gtile{position:relative;background:#11162a;border-radius:12px;overflow:hidden;min-height:0}
+.gtile video{width:100%;height:100%;object-fit:cover;background:#11162a}
+.gtile .gname{position:absolute;left:8px;bottom:8px;font-size:12px;background:#000a;color:#fff;padding:2px 8px;border-radius:8px;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .voicebadge{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dim)}
 .voicebadge .big{font-size:64px}
 #volwrap{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.16);border-radius:30px;padding:0 14px;height:56px;color:#fff;font-size:20px}
@@ -333,10 +337,7 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
 </div>
 
 <div id="call" class="hide">
-  <video id="remoteV" autoplay playsinline muted></video>
-  <audio id="remoteA" autoplay></audio>
-  <div class="voicebadge hide" id="voiceBadge"><div class="big">🔒📞</div><div id="voiceWho">On a secure call</div></div>
-  <video id="localV" autoplay playsinline muted></video>
+  <div id="gtiles"></div>
   <div id="callTop"><div class="nm" id="callName">Friend</div><div class="cst" id="callState">connecting…</div></div>
   <div id="callControls">
     <button class="cc" id="ccMic" title="Mute">🎙️</button>
@@ -500,7 +501,7 @@ async function onWsMessage(S,ev){
     S.peers=d.users||[];S.members=d.members||[];S.connected=true;
     if(d.type==='joined'&&(d.wiped_at||0)>lastWipe(S.room))wipeLocal(S,d.wiped_at);
     if(d.type==='presence'&&d.event==='joined')sysIn(S,(d.name||'Someone')+' joined','join');
-    if(d.type==='presence'&&d.event==='left'){sysIn(S,(d.name||'Someone')+' left','leave');if(callS===S&&callActive)endCall(false);}
+    if(d.type==='presence'&&d.event==='left'){sysIn(S,(d.name||'Someone')+' left','leave');if(callActive&&callS===S&&d.pid)dropPeer(d.pid);}
     if(active===S){updateHeader();updateOnline();if(!$('#adminModal').classList.contains('hide'))renderAdminMembers();}
     return;
   }
@@ -660,78 +661,96 @@ const ICE=[
   {urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302','stun:stun2.l.google.com:19302','stun:stun.cloudflare.com:3478']},
   {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
 ];
-let pc=null,localStream=null,callActive=false,wantVideo=true,pendingOffer=null,pendingCands=[],camTrack=null,callS=null,screenSender=null,screenSharing=false;
+let localStream=null,callActive=false,wantVideo=true,camTrack=null,callS=null,screenSharing=false,screenStream=null;
+const peers=new Map();   // pid -> {pid,name,pc,stream,polite,makingOffer,ignoreOffer,screenSender,wasCam}
+let gInvite=null;        // incoming ring: {S,from,name,video}
 async function getMedia(video){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:video?{facingMode:'user'}:false});}
-function makePC(){const p=new RTCPeerConnection({iceServers:ICE});
-  p.onicecandidate=e=>{if(e.candidate)sendSignal('ice',{cand:e.candidate});};
-  p.ontrack=e=>{stopRing();const st=e.streams[0];$('#remoteV').srcObject=st;const ra=$('#remoteA');ra.srcObject=st;ra.play().catch(()=>{});$('#remoteV').play().catch(()=>{});$('#callState').textContent='connected 🔒';
-    if(st.getVideoTracks().length)$('#voiceBadge').classList.add('hide');
-    st.onremovetrack=()=>{if(!st.getVideoTracks().length&&!wantVideo)$('#voiceBadge').classList.remove('hide');};};
-  p.onconnectionstatechange=()=>{const s=p.connectionState;if(s==='connected')$('#callState').textContent='connected 🔒';else if(s==='connecting')$('#callState').textContent='connecting…';else if((s==='failed'||s==='closed')&&callActive)endCall(false);};
-  return p;}
-async function sendSignal(sub,extra){if(callS)await sendEncTo(callS,'rtc',Object.assign({sub,name:callS.name},extra||{}));}
-function showCallUI(name,video){$('#call').classList.remove('hide');$('#callName').textContent=name||'Friend';$('#callState').textContent='connecting…';
-  $('#voiceBadge').classList.toggle('hide',video);$('#localV').classList.toggle('hide',!video);$('#ccCam').classList.toggle('hide',!video);$('#ccScreen').classList.remove('hide');}
-async function startCall(video){if(callActive||!active||$('#btnVideo').disabled)return;callS=active;wantVideo=video;callActive=true;
-  try{localStream=await getMedia(video);}catch(e){callActive=false;callS=null;alert('Could not access your '+(video?'camera/mic':'microphone')+'.');return;}
-  camTrack=localStream.getVideoTracks()[0]||null;showCallUI('Friend',video);$('#localV').srcObject=localStream;
-  pc=makePC();localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
-  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-  await sendSignal('offer',{sdp:pc.localDescription,video});$('#callState').textContent='ringing…';startRing();}
-async function onSignal(S,p){
-  if(p.sub==='offer'){
-    if(p.reneg){if(pc&&callS===S){try{await pc.setRemoteDescription(p.sdp);const ans=await pc.createAnswer();await pc.setLocalDescription(ans);await sendSignal('answer',{sdp:pc.localDescription});}catch(e){}}return;}
-    if(callActive){await sendEncTo(S,'rtc',{sub:'busy',name:S.name});return;}pendingOffer={S,p};wantVideo=!!p.video;
-    $('#inName').textContent=(p.name||'Friend')+' · '+S.room;$('#inKind').textContent=p.video?'Incoming video call…':'Incoming voice call…';$('#incoming').classList.remove('hide');startRing();try{navigator.vibrate&&navigator.vibrate([500,300,500,300,500]);}catch(e){}return;}
-  if(p.sub==='answer'){if(pc&&callS===S){stopRing();await pc.setRemoteDescription(p.sdp);}return;}
-  if(p.sub==='ice'){if(pc&&callS===S&&pc.remoteDescription&&pc.remoteDescription.type){try{await pc.addIceCandidate(p.cand);}catch(e){}}else if(pendingOffer&&pendingOffer.S===S)pendingCands.push(p.cand);return;}
-  if(p.sub==='bye'){if((callS===S)||(pendingOffer&&pendingOffer.S===S))endCall(false);return;}
-  if(p.sub==='busy'){if(callS===S){$('#callState').textContent='busy';setTimeout(()=>endCall(false),1500);}return;}
+async function gsendTo(pid,sub,extra){if(!callS)return;await sendEncTo(callS,'rtc',Object.assign({sub,from:callS.pid,to:pid,name:callS.name},extra||{}));}
+async function gbroadcast(sub,extra){if(!callS)return;await sendEncTo(callS,'rtc',Object.assign({sub,from:callS.pid,name:callS.name},extra||{}));}
+function makePeer(pid,name){
+  if(!callS||pid===callS.pid)return null;
+  if(peers.has(pid))return peers.get(pid);
+  const pc=new RTCPeerConnection({iceServers:ICE});
+  const peer={pid,name:name||'friend',pc,stream:null,polite:(callS.pid>pid),makingOffer:false,ignoreOffer:false,screenSender:null,wasCam:false};
+  peers.set(pid,peer);
+  if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  pc.onicecandidate=e=>{if(e.candidate)gsendTo(pid,'ice',{cand:e.candidate});};
+  pc.onnegotiationneeded=async()=>{try{peer.makingOffer=true;await pc.setLocalDescription();await gsendTo(pid,'desc',{desc:pc.localDescription});}catch(e){}finally{peer.makingOffer=false;}};
+  pc.ontrack=e=>{stopRing();peer.stream=e.streams[0];attachTile(peer);setCallState();};
+  pc.onconnectionstatechange=()=>{const st=pc.connectionState;if(st==='failed'||st==='closed')dropPeer(pid);else setCallState();};
+  addTile(peer);return peer;
 }
-async function acceptCall(){$('#incoming').classList.add('hide');stopRing();if(!pendingOffer)return;
-  const {S,p}=pendingOffer;pendingOffer=null;callS=S;callActive=true;wantVideo=!!p.video;switchTo(S);
-  try{localStream=await getMedia(p.video);}catch(e){callActive=false;callS=null;await sendEncTo(S,'rtc',{sub:'bye',name:S.name});alert('Could not access your camera/mic.');return;}
-  camTrack=localStream.getVideoTracks()[0]||null;showCallUI(p.name,p.video);$('#localV').srcObject=localStream;
-  pc=makePC();localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
-  await pc.setRemoteDescription(p.sdp);for(const c of pendingCands){try{await pc.addIceCandidate(c);}catch(e){}}pendingCands=[];
-  const ans=await pc.createAnswer();await pc.setLocalDescription(ans);await sendSignal('answer',{sdp:pc.localDescription});}
-function declineCall(){$('#incoming').classList.add('hide');stopRing();if(pendingOffer)sendEncTo(pendingOffer.S,'rtc',{sub:'bye',name:pendingOffer.S.name});pendingOffer=null;}
-function endCall(tell){stopRing();if(tell!==false)sendSignal('bye');callActive=false;pendingOffer=null;pendingCands=[];
-  if(pc){try{pc.close();}catch(e){}pc=null;}if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
-  camTrack=null;callS=null;screenSharing=false;screenSender=null;$('#ccScreen').classList.remove('off');$('#remoteV').srcObject=null;$('#remoteA').srcObject=null;$('#localV').srcObject=null;$('#call').classList.add('hide');$('#incoming').classList.add('hide');}
-function toggleMic(){if(!localStream)return;const a=localStream.getAudioTracks()[0];if(!a)return;a.enabled=!a.enabled;$('#ccMic').classList.toggle('off',!a.enabled);$('#ccMic').textContent=a.enabled?'🎙️':'🔇';}
-function toggleCam(){if(!localStream)return;const v=localStream.getVideoTracks()[0];if(!v)return;v.enabled=!v.enabled;$('#ccCam').classList.toggle('off',!v.enabled);$('#ccCam').textContent=v.enabled?'🎥':'🚫';}
+function dropPeer(pid){const peer=peers.get(pid);if(!peer)return;try{peer.pc.close();}catch(e){}peers.delete(pid);removeTile(pid);
+  if(callActive&&peers.size===0)endCall(false);else setCallState();}
+function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccScreen').classList.remove('hide');}
+function setCallState(){const n=peers.size;const conn=[...peers.values()].filter(x=>x.pc.connectionState==='connected').length;
+  $('#callState').textContent=n===0?'waiting for others\u2026':(conn+' of '+n+' connected \ud83d\udd12');}
+function tileHTML(id,label,muted){return '<div class="gtile" id="'+id+'"><video autoplay playsinline '+(muted?'muted':'')+'></video><div class="gname">'+esc(label)+'</div></div>';}
+function updateGrid(){const g=$('#gtiles');if(!g)return;const n=g.children.length;let cols=1;if(n>1)cols=2;if(n>4)cols=3;if(n>9)cols=4;g.style.gridTemplateColumns='repeat('+cols+',1fr)';}
+function addSelfTile(){const g=$('#gtiles');if(!g||document.getElementById('gtile-self'))return;g.insertAdjacentHTML('beforeend',tileHTML('gtile-self','You',true));setSelfTileStream(localStream);updateGrid();}
+function setSelfTileStream(st){const el=document.querySelector('#gtile-self video');if(el)el.srcObject=st;}
+function addTile(peer){const g=$('#gtiles');const id='gtile-'+peer.pid;if(!g||document.getElementById(id))return;g.insertAdjacentHTML('beforeend',tileHTML(id,peer.name,false));updateGrid();}
+function attachTile(peer){const el=document.querySelector('#gtile-'+peer.pid+' video');if(el){el.srcObject=peer.stream;try{el.play();}catch(e){}}}
+function removeTile(pid){const el=document.getElementById('gtile-'+pid);if(el)el.remove();updateGrid();}
+async function startCall(video){
+  if(callActive||!active||$('#btnVideo').disabled)return;
+  callS=active;wantVideo=video;callActive=true;
+  try{localStream=await getMedia(video);}catch(e){callActive=false;callS=null;alert('Could not access your '+(video?'camera/mic':'microphone')+'.');return;}
+  camTrack=localStream.getVideoTracks()[0]||null;
+  showCallUI(video);addSelfTile();setCallState();
+  await gbroadcast('ring',{video});startRing();
+}
+async function acceptCall(){
+  $('#incoming').classList.add('hide');stopRing();if(!gInvite)return;
+  const inv=gInvite;gInvite=null;callS=inv.S;wantVideo=!!inv.video;callActive=true;switchTo(inv.S);
+  try{localStream=await getMedia(inv.video);}catch(e){callActive=false;callS=null;alert('Could not access your camera/mic.');return;}
+  camTrack=localStream.getVideoTracks()[0]||null;
+  showCallUI(inv.video);addSelfTile();setCallState();
+  await gbroadcast('joincall',{video:inv.video});
+  makePeer(inv.from,inv.name);
+}
+function declineCall(){$('#incoming').classList.add('hide');stopRing();gInvite=null;}
+async function onSignal(S,p){
+  if(p.sub==='ring'){if(callActive||gInvite||!p.from||p.from===S.pid)return;
+    gInvite={S,from:p.from,name:p.name,video:!!p.video};
+    $('#inName').textContent=(p.name||'Friend')+' \u00b7 '+S.room;$('#inKind').textContent=(p.video?'Incoming group video call\u2026':'Incoming group call\u2026');
+    $('#incoming').classList.remove('hide');startRing();try{navigator.vibrate&&navigator.vibrate([500,300,500,300,500]);}catch(e){}return;}
+  if(!callActive||S!==callS||p.from===callS.pid)return;
+  if(p.sub==='joincall'){makePeer(p.from,p.name);return;}
+  if(p.to&&p.to!==callS.pid)return;
+  if(p.sub==='desc'){
+    const peer=peers.get(p.from)||makePeer(p.from,p.name);if(!peer)return;const pc=peer.pc;const desc=p.desc;
+    const collision=desc.type==='offer'&&(peer.makingOffer||pc.signalingState!=='stable');
+    peer.ignoreOffer=!peer.polite&&collision;if(peer.ignoreOffer)return;
+    try{await pc.setRemoteDescription(desc);if(desc.type==='offer'){await pc.setLocalDescription();await gsendTo(p.from,'desc',{desc:pc.localDescription});}}catch(e){}
+    return;}
+  if(p.sub==='ice'){const peer=peers.get(p.from);if(peer){try{await peer.pc.addIceCandidate(p.cand);}catch(e){}}return;}
+  if(p.sub==='leave'){dropPeer(p.from);return;}
+}
+function endCall(tell){stopRing();if(tell!==false)gbroadcast('leave');callActive=false;gInvite=null;
+  peers.forEach(peer=>{try{peer.pc.close();}catch(e){}});peers.clear();
+  if(screenStream){try{screenStream.getTracks().forEach(t=>t.stop());}catch(e){}screenStream=null;}
+  if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+  camTrack=null;callS=null;screenSharing=false;$('#ccScreen').classList.remove('off');
+  const g=$('#gtiles');if(g)g.innerHTML='';$('#call').classList.add('hide');$('#incoming').classList.add('hide');}
+function toggleMic(){if(!localStream)return;const a=localStream.getAudioTracks()[0];if(!a)return;a.enabled=!a.enabled;$('#ccMic').classList.toggle('off',!a.enabled);$('#ccMic').textContent=a.enabled?'\ud83c\udf99\ufe0f':'\ud83d\udd07';}
+function toggleCam(){if(!localStream)return;const v=localStream.getVideoTracks()[0];if(!v)return;v.enabled=!v.enabled;$('#ccCam').classList.toggle('off',!v.enabled);$('#ccCam').textContent=v.enabled?'\ud83c\udfa5':'\ud83d\udeab';}
 async function shareScreen(){
-  if(!pc||!callActive)return;
+  if(!callActive)return;
   if(screenSharing){stopScreenShare();return;}
   let ds;try{ds=await navigator.mediaDevices.getDisplayMedia({video:true});}catch(e){return;}
-  const track=ds.getVideoTracks()[0];if(!track)return;
-  try{
-    const vSender=pc.getSenders().find(s=>s.track&&s.track.kind==='video');
-    if(vSender){await vSender.replaceTrack(track);screenSender=vSender;} // video call: swap camera → screen
-    else{ // voice call: add a video track and renegotiate
-      screenSender=pc.addTrack(track,ds);
-      const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-      await sendSignal('offer',{sdp:pc.localDescription,video:false,reneg:true});
-    }
-    screenSharing=true;
-    $('#localV').classList.remove('hide');$('#localV').srcObject=ds;$('#ccScreen').classList.add('off');
-    track.onended=()=>stopScreenShare();
-  }catch(e){try{track.stop();}catch(_){}}
+  const track=ds.getVideoTracks()[0];if(!track)return;screenStream=ds;
+  peers.forEach(peer=>{try{const vs=peer.pc.getSenders().find(s=>s.track&&s.track.kind==='video');
+    if(vs){vs.replaceTrack(track);peer.screenSender=vs;peer.wasCam=true;}
+    else{peer.screenSender=peer.pc.addTrack(track,ds);peer.wasCam=false;}}catch(e){}});
+  screenSharing=true;$('#ccScreen').classList.add('off');setSelfTileStream(ds);
+  track.onended=()=>stopScreenShare();
 }
 async function stopScreenShare(){
   if(!screenSharing)return;screenSharing=false;$('#ccScreen').classList.remove('off');
-  try{const cur=screenSender&&screenSender.track;if(cur&&cur!==camTrack)cur.stop();}catch(e){}
-  try{
-    if(camTrack&&screenSender){await screenSender.replaceTrack(camTrack);$('#localV').srcObject=localStream;} // video call: back to camera
-    else if(screenSender){ // voice call: drop the track and renegotiate back
-      try{pc.removeTrack(screenSender);}catch(e){}
-      $('#localV').classList.add('hide');$('#localV').srcObject=null;
-      const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-      await sendSignal('offer',{sdp:pc.localDescription,video:false,reneg:true});
-    }
-  }catch(e){}
-  screenSender=null;
+  peers.forEach(peer=>{try{if(peer.wasCam&&peer.screenSender)peer.screenSender.replaceTrack(camTrack||null);else if(peer.screenSender)peer.pc.removeTrack(peer.screenSender);}catch(e){}peer.screenSender=null;});
+  if(screenStream){try{screenStream.getTracks().forEach(t=>t.stop());}catch(e){}screenStream=null;}
+  setSelfTileStream(localStream);
 }
 
 /* ---------- menu / share / pin ---------- */
@@ -807,7 +826,7 @@ $('#feedText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e
 $('#leave').onclick=()=>{if(active)closeTab(active);};
 $('#btnVideo').onclick=()=>startCall(true);$('#btnVoice').onclick=()=>startCall(false);
 $('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;$('#ccHang').onclick=()=>endCall();
-$('#vol').oninput=e=>{const v=(+e.target.value)/100;const a=$('#remoteA');if(a)a.volume=v;$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
+$('#vol').oninput=e=>{const v=(+e.target.value)/100;document.querySelectorAll('#gtiles video').forEach(el=>{if(!el.closest('#gtile-self'))el.volume=v;});$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
 $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
 $('#menuBtn').onclick=openMenu;$('#menuClose').onclick=closeMenu;$('#menu').addEventListener('click',e=>{if(e.target.id==='menu')closeMenu();});
 $('#ttlSel').onchange=e=>{if(active)active.ttl=parseInt(e.target.value,10)||0;};
