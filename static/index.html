@@ -532,6 +532,7 @@ function updateOnline(){const bar=$('#online');if(!active){bar.classList.add('hi
   list.forEach(n=>{const c=document.createElement('span');c.className='uchip';c.innerHTML='<span class="d"></span>';c.append(n===active.name?n+' (you)':n);bar.appendChild(c);});renderDeskContacts();}
 function switchTo(S){active=S;tabs.forEach(x=>{x.msgsEl.classList.toggle('hide',x!==S||feedOpen);x.tabBtn.classList.toggle('on',x===S);});
   S.unread=0;updateTab(S);updateHeader();updateOnline();$('#safetyCode').textContent=S.safety;$('#ttlSel').value=String(S.ttl);
+  const _ds=document.getElementById('deskSearch');if(_ds)_ds.value='';document.querySelectorAll('.msg.srch-hide,.sys.srch-hide').forEach(el=>el.classList.remove('srch-hide'));
   if(feedOpen)fetchFeed();$('#text').focus();}
 function closeTab(S){try{if(S.ws){S.ws.onclose=null;S.ws.close();}}catch(e){}
   if(callS===S)endCall();
@@ -671,8 +672,17 @@ function openStory(i){const st=_stories[i];if(!st)return;const v=$('#storyView')
   v.innerHTML='<div class="card"><div class="sv-who">'+esc(st.name||'friend')+'</div><div class="sv-t">'+new Date(st.t).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</div>'+(st.text?'<div class="sv-text">'+esc(st.text)+'</div>':'')+((st.file&&(st.file.mime||'').startsWith('image/'))?'<img src="data:'+st.file.mime+';base64,'+st.file.data+'">':'')+'<button class="sv-close">Close</button></div>';
   v.classList.remove('hide');v.querySelector('.sv-close').onclick=()=>v.classList.add('hide');v.onclick=e=>{if(e.target===v)v.classList.add('hide');};
 }
-async function addStory(){const S=active;if(!S)return;const t=prompt('Share a story \u2014 your room sees it for 24 hours:');if(t===null)return;const txt=t.trim();if(!txt)return;
-  const ok=await feedSend({k:'story',id:Math.random().toString(36).slice(2),text:txt,name:S.name});if(ok)fetchFeed();else alert('Could not post your story.');}
+function pickStoryPhoto(){return new Promise(res=>{const inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.onchange=()=>res((inp.files&&inp.files[0])||null);inp.oncancel=()=>res(null);inp.click();});}
+async function addStory(){const S=active;if(!S)return;
+  const t=prompt('Share a story \u2014 your room sees it for 24 hours (leave blank to post just a photo):');if(t===null)return;const txt=t.trim();
+  let att=null;
+  if(confirm('Add a photo to your story? (Cancel for text only)')){
+    const f=await pickStoryPhoto();
+    if(f){const a=await fileToAttach(f);if(a.err){alert(a.err);return;}if((a.data||'').length>FEED_MAX){alert('That photo is too big \u2014 try a smaller one.');return;}att=a;}
+  }
+  if(!txt&&!att)return;
+  const ok=await feedSend(Object.assign({k:'story',id:Math.random().toString(36).slice(2),text:txt,name:S.name},att?{file:att}:{}));
+  if(ok)fetchFeed();else alert('Could not post your story.');}
 async function fetchFeed(){const S=active;if(!S)return;
   let items=[];
   try{const r=await fetch('/feed?room='+encodeURIComponent(S.room));items=(await r.json()).items||[];}catch(e){$('#feedlist').innerHTML='<div class="feedempty">Couldn\'t reach the feed — check your connection.</div>';return;}
@@ -930,10 +940,11 @@ $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
   var first=document.getElementById('hdr');if(!first||!first.parentNode)return;
   var dock=document.createElement('div');dock.id='chatDock';first.parentNode.insertBefore(dock,first);
   ids.forEach(function(id){var el=document.getElementById(id);if(el)dock.appendChild(el);});
-  var mn=document.getElementById('chatMin');if(mn)mn.onclick=function(){dock.classList.toggle('mini');};
+  var mn=document.getElementById('chatMin');if(mn)mn.onclick=function(){var m=dock.classList.toggle('mini');mn.textContent=m?'+':'\u2013';mn.title=m?'Expand chat':'Minimise chat';};
 })();
 document.querySelectorAll('#deskLeft button').forEach(b=>{b.onclick=()=>{const d=b.dataset.dnav;if(d==='new')showSetup(true);else navGo(d);};});
 (function(){const ds=document.getElementById('deskSearch');if(ds)ds.oninput=e=>searchMessages(e.target.value);})();
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const sv=document.getElementById('storyView');if(sv&&!sv.classList.contains('hide')){sv.classList.add('hide');}}});
 $('#menuBtn').onclick=openMenu;$('#menuClose').onclick=closeMenu;$('#menu').addEventListener('click',e=>{if(e.target.id==='menu')closeMenu();});
 $('#ttlSel').onchange=e=>{if(active)active.ttl=parseInt(e.target.value,10)||0;};
 $('#shareBtn').onclick=showShare;
