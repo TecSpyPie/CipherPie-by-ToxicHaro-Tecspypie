@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="35">
+<meta name="app-version" content="36">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -863,19 +863,29 @@ let gInvite=null;        // incoming ring: {S,from,name,video}
 async function getMedia(video){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:video?{facingMode:'user'}:false});}
 /* ---- video filters: run the camera through a canvas so peers see the effect ---- */
 var FX=[["None","none"],["Grayscale","grayscale(1)"],["Noir","grayscale(1) contrast(1.4) brightness(.9)"],["Sepia","sepia(.85)"],["Vintage","sepia(.5) contrast(1.2) brightness(.95) saturate(1.3)"],["Warm","sepia(.3) saturate(1.5)"],["Cool","hue-rotate(170deg) saturate(1.2)"],["Pop","saturate(2) contrast(1.1)"],["Bright","brightness(1.3) contrast(1.05)"],["Night vision","grayscale(1) brightness(1.2) sepia(1) hue-rotate(60deg) saturate(6)"],["Invert","invert(1)"],["Blur","blur(5px)"]];
-function stopFx(){if(fxRAF){cancelAnimationFrame(fxRAF);fxRAF=0;}if(fxVideo){try{fxVideo.pause();}catch(e){}fxVideo.srcObject=null;fxVideo=null;}fxCanvas=null;fxCtx=null;}
+function stopFx(){if(fxRAF){cancelAnimationFrame(fxRAF);fxRAF=0;}if(fxVideo){try{fxVideo.pause();}catch(e){}fxVideo.srcObject=null;try{if(fxVideo.parentNode)fxVideo.parentNode.removeChild(fxVideo);}catch(e){}fxVideo=null;}fxCanvas=null;fxCtx=null;}
 function buildFilteredStream(stream){
   var vtrack=stream.getVideoTracks()[0];if(!vtrack)return stream;
-  fxVideo=document.createElement('video');fxVideo.muted=true;fxVideo.autoplay=true;fxVideo.playsInline=true;fxVideo.srcObject=new MediaStream([vtrack]);
-  fxCanvas=document.createElement('canvas');fxCanvas.width=640;fxCanvas.height=480;fxCtx=fxCanvas.getContext('2d');
-  function size(){var vw=fxVideo.videoWidth||640,vh=fxVideo.videoHeight||480;var w=Math.min(vw,640);var h=Math.round(w*vh/vw);if(w&&h){fxCanvas.width=w;fxCanvas.height=h;}}
-  fxVideo.onloadedmetadata=function(){size();try{fxVideo.play();}catch(e){}};
-  try{fxVideo.play();}catch(e){}
-  function draw(){try{if(fxVideo&&fxVideo.readyState>=2){fxCtx.filter=currentFilter||'none';fxCtx.drawImage(fxVideo,0,0,fxCanvas.width,fxCanvas.height);}}catch(e){}fxRAF=requestAnimationFrame(draw);}
-  draw();
-  var cap=fxCanvas.captureStream(24);var out=new MediaStream();var cv=cap.getVideoTracks()[0];if(cv)out.addTrack(cv);
-  stream.getAudioTracks().forEach(function(t){out.addTrack(t);});
-  return out;
+  try{
+    fxVideo=document.createElement('video');fxVideo.muted=true;fxVideo.autoplay=true;fxVideo.playsInline=true;
+    fxVideo.setAttribute('playsinline','');fxVideo.setAttribute('muted','');
+    // iOS Safari will only draw a <video> to a canvas if it's attached to the DOM and rendering
+    fxVideo.style.cssText='position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(fxVideo);
+    fxVideo.srcObject=new MediaStream([vtrack]);
+    fxCanvas=document.createElement('canvas');fxCanvas.width=640;fxCanvas.height=480;fxCtx=fxCanvas.getContext('2d');
+    function size(){var vw=fxVideo.videoWidth||640,vh=fxVideo.videoHeight||480;var w=Math.min(vw,640);var h=Math.round(w*vh/vw);if(w&&h){fxCanvas.width=w;fxCanvas.height=h;}}
+    fxVideo.onloadedmetadata=function(){size();var q=fxVideo.play();if(q&&q.catch)q.catch(function(){});};
+    var pp=fxVideo.play();if(pp&&pp.catch)pp.catch(function(){});
+    function draw(){try{if(fxVideo&&fxVideo.readyState>=2){fxCtx.filter=currentFilter||'none';fxCtx.drawImage(fxVideo,0,0,fxCanvas.width,fxCanvas.height);}}catch(e){}fxRAF=requestAnimationFrame(draw);}
+    draw();
+    if(!fxCanvas.captureStream)throw new Error('captureStream unsupported');
+    var cap=fxCanvas.captureStream(24);var cv=cap.getVideoTracks()[0];
+    if(!cv)throw new Error('no captured track');
+    var out=new MediaStream();out.addTrack(cv);
+    stream.getAudioTracks().forEach(function(t){out.addTrack(t);});
+    return out;
+  }catch(e){stopFx();return stream;}
 }
 function setFilter(f){currentFilter=f||'none';try{localStorage.setItem('cp.vfx',currentFilter);}catch(e){}var bar=$('#fxbar');if(bar)Array.prototype.forEach.call(bar.querySelectorAll('button'),function(b){b.classList.toggle('on',b.dataset.f===currentFilter);});}
 function buildFxBar(){var bar=$('#fxbar');if(!bar||bar.dataset.built)return;FX.forEach(function(p){var b=document.createElement('button');b.textContent=p[0];b.dataset.f=p[1];if(p[1]===currentFilter)b.classList.add('on');b.onclick=function(){setFilter(p[1]);};bar.appendChild(b);});bar.dataset.built='1';}
