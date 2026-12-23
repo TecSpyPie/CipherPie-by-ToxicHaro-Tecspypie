@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="33">
+<meta name="app-version" content="34">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -98,6 +98,21 @@ header .st{font-size:12px;color:var(--dim)}
 #fxbar{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;scrollbar-width:thin;justify-content:flex-start}
 #fxbar button{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;flex:0 0 auto;white-space:nowrap}
 #fxbar button.on{background:var(--accent);border-color:var(--accent)}
+/* news feed */
+#feedTabs{display:flex;gap:6px;padding:8px 10px 0;flex:0 0 auto}
+#feedTabs button{flex:1;background:var(--panel);border:1px solid var(--line);color:var(--dim);font:inherit;font-weight:600;padding:8px;border-radius:9px;cursor:pointer}
+#feedTabs button.on{color:var(--ink);background:var(--line);border-color:var(--accent)}
+#newswrap{flex:1;display:flex;flex-direction:column;min-height:0}
+#newsCats{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;flex:0 0 auto}
+#newsCats button{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;flex:0 0 auto}
+#newsCats button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#newslist{flex:1;overflow-y:auto;padding:4px 10px 12px;display:flex;flex-direction:column;gap:8px}
+#newslist a.nwi{display:block;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 13px;text-decoration:none;color:var(--ink)}
+#newslist a.nwi:hover{border-color:var(--accent)}
+#newslist .nwt{font-weight:600;font-size:14.5px;line-height:1.35}
+#newslist .nwm{margin-top:5px;font-size:12px;color:var(--dim)}
+#newslist .nwm .cat{color:var(--cyan);font-weight:700}
+.newsempty{color:var(--dim);font-size:13px;padding:20px;text-align:center}
 /* feed */
 #feedview{flex:1;display:flex;flex-direction:column;min-height:0}
 #feedlist{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
@@ -338,8 +353,13 @@ html[data-glass="on"] #chatDock{
 
 <!-- feed view -->
 <div id="feedview" class="hide">
+  <div id="feedTabs">
+    <button type="button" id="ftFeed" class="on">Feed</button>
+    <button type="button" id="ftNews">📰 News</button>
+  </div>
   <div id="storyStrip"></div>
   <div id="feedlist"></div>
+  <div id="newswrap" class="hide"><div id="newsCats"></div><div id="newslist"></div></div>
   <div class="bar">
     <input id="feedFileInput" type="file" class="hide" accept="image/*,video/*,audio/*,.pdf,.txt,.zip,.doc,.docx">
     <button class="circbtn plainbtn" id="feedAttach" title="Attach a photo or file">📎</button>
@@ -697,9 +717,36 @@ function toggleFeedView(){feedOpen=!feedOpen;$('#feedToggle').classList.toggle('
   $('#emojibar').classList.add('hide');
   $('#feedview').classList.toggle('hide',!feedOpen);
   if(active)active.msgsEl.classList.toggle('hide',feedOpen);
-  if(feedOpen){fetchFeed();feedPoll=setInterval(()=>{if(feedOpen&&!document.hidden)fetchFeed();},8000);}
+  if(feedOpen){setFeedTab(false);fetchFeed();feedPoll=setInterval(()=>{if(feedOpen&&!document.hidden)fetchFeed();},8000);}
   else{clearInterval(feedPoll);feedPoll=null;}
 }
+/* ---- news feed (public tech/hacking/AI headlines from the server) ---- */
+let newsItems=[],newsCat='All',newsLoaded=false;
+function setFeedTab(news){
+  var a=$('#ftFeed'),b=$('#ftNews');if(a)a.classList.toggle('on',!news);if(b)b.classList.toggle('on',news);
+  $('#storyStrip').classList.toggle('hide',news);
+  $('#feedlist').classList.toggle('hide',news);
+  $('#newswrap').classList.toggle('hide',!news);
+  var bar=document.querySelector('#feedview > .bar');if(bar)bar.classList.toggle('hide',news);
+  if(news&&!newsLoaded)fetchNews();
+}
+async function fetchNews(){
+  var L=$('#newslist');if(L&&!newsItems.length)L.innerHTML='<div class="newsempty">Loading the latest\u2026</div>';
+  try{var r=await fetch('/news',{cache:'no-store'});var j=await r.json();newsItems=(j&&j.items)||[];newsLoaded=true;buildNewsCats();renderNews();}
+  catch(e){if(L)L.innerHTML='<div class="newsempty">Couldn\'t load news \u2014 check your connection.</div>';}
+}
+function buildNewsCats(){var box=$('#newsCats');if(!box)return;box.innerHTML='';
+  ['All','Hacking','AI','Tech'].forEach(function(c){var b=document.createElement('button');b.textContent=c;if(c===newsCat)b.classList.add('on');b.onclick=function(){newsCat=c;buildNewsCats();renderNews();};box.appendChild(b);});}
+function relTime(d){if(!d)return'';var t=Date.parse(d);if(isNaN(t))return'';var s=(Date.now()-t)/1000;if(s<0)return'';if(s<3600)return Math.max(1,Math.round(s/60))+'m ago';if(s<86400)return Math.round(s/3600)+'h ago';return Math.round(s/86400)+'d ago';}
+function renderNews(){var L=$('#newslist');if(!L)return;var items=newsItems.filter(function(it){return newsCat==='All'||it.cat===newsCat;});
+  if(!items.length){L.innerHTML='<div class="newsempty">No headlines right now \u2014 pull to refresh in a bit.</div>';return;}
+  L.innerHTML='';items.forEach(function(it){var a=document.createElement('a');a.className='nwi';
+    a.href=/^https?:\/\//i.test(it.link||'')?it.link:'#';a.target='_blank';a.rel='noopener noreferrer';
+    var rt=relTime(it.date);a.innerHTML='<div class="nwt"></div><div class="nwm"><span class="cat"></span> \u00b7 <span class="src"></span>'+(rt?' \u00b7 <span class="tm"></span>':'')+'</div>';
+    a.querySelector('.nwt').textContent=it.title||'';a.querySelector('.cat').textContent=it.cat||'';a.querySelector('.src').textContent=it.source||'';if(rt)a.querySelector('.tm').textContent=rt;
+    L.appendChild(a);});}
+if($('#ftFeed'))$('#ftFeed').onclick=function(){setFeedTab(false);};
+if($('#ftNews'))$('#ftNews').onclick=function(){setFeedTab(true);fetchNews();};
 let _stories=[];
 function renderStories(stories){_stories=stories||[];const strip=$('#storyStrip');if(!strip)return;strip.innerHTML='';
   const add=document.createElement('div');add.className='story add';add.innerHTML='<div class="ring"><div>+</div></div><div class="slabel">Your story</div>';add.onclick=addStory;strip.appendChild(add);

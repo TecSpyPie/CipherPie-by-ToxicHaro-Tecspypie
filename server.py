@@ -26,6 +26,8 @@ import os
 import time
 from collections import defaultdict
 
+import aiohttp
+import xml.etree.ElementTree as ET
 from aiohttp import web, WSMsgType
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -611,6 +613,91 @@ async def health(request):
     return web.json_response({"ok": True, "rooms": len(ROOMS)})
 
 
+# ----------------------------- news feed -----------------------------
+# Public tech/hacking/AI headlines, fetched server-side (browsers can't read
+# these RSS feeds directly because of CORS). This is PUBLIC news only — it has
+# nothing to do with the encrypted room feed and stores no user data.
+NEWS_FEEDS = [
+    ("Hacking", "The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
+    ("Hacking", "BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
+    ("AI", "TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
+    ("Tech", "TechCrunch", "https://techcrunch.com/feed/"),
+    ("Tech", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index"),
+    ("Tech", "The Verge", "https://www.theverge.com/rss/index.xml"),
+]
+NEWS_TTL = 900  # seconds (15 min)
+_news_cache = {"t": 0.0, "items": []}
+
+
+def _localname(tag):
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _parse_feed(xml_text, category, source):
+    out = []
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception:
+        return out
+    items = [e for e in root.iter() if _localname(e.tag) == "item"]
+    if not items:
+        items = [e for e in root.iter() if _localname(e.tag) == "entry"]  # Atom
+    for it in items[:15]:
+        title = link = date = ""
+        for ch in list(it):
+            t = _localname(ch.tag)
+            if t == "title" and not title:
+                title = (ch.text or "").strip()
+            elif t == "link":
+                if ch.text and ch.text.strip():
+                    link = ch.text.strip()
+                elif ch.get("href"):
+                    link = ch.get("href")
+            elif t in ("pubDate", "published", "updated", "date") and not date:
+                date = (ch.text or "").strip()
+        if title and link:
+            out.append({"title": title, "link": link, "source": source,
+                        "cat": category, "date": date})
+    return out
+
+
+async def _fetch_one(session, category, source, url):
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=8),
+                               headers={"User-Agent": "DaRkSiDeNeT-news/1.0"}) as r:
+            if r.status != 200:
+                return []
+            return _parse_feed(await r.text(), category, source)
+    except Exception:
+        return []
+
+
+async def _refresh_news():
+    async with aiohttp.ClientSession() as session:
+        results = await asyncio.gather(
+            *[_fetch_one(session, c, s, u) for (c, s, u) in NEWS_FEEDS])
+    items, seen = [], set()
+    for lst in results:
+        for it in lst:
+            if it["link"] in seen:
+                continue
+            seen.add(it["link"])
+            items.append(it)
+    _news_cache["items"] = items
+    _news_cache["t"] = time.time()
+
+
+async def news_get(request):
+    if time.time() - _news_cache["t"] > NEWS_TTL or not _news_cache["items"]:
+        try:
+            await _refresh_news()
+        except Exception:
+            pass
+    return web.json_response({"items": _news_cache["items"],
+                              "updated": int(_news_cache["t"])},
+                             headers={"Cache-Control": "no-store"})
+
+
 def make_app():
     app = web.Application(client_max_size=26 * 1024 * 1024)
     app.router.add_get("/", index)
@@ -623,6 +710,7 @@ def make_app():
     app.router.add_post("/push/subscribe", push_subscribe)
     app.router.add_get("/apple-touch-icon.png", apple_icon)
     app.router.add_get("/health", health)
+    app.router.add_get("/news", news_get)
     app.router.add_static("/", STATIC, show_index=False)
     return app
 
