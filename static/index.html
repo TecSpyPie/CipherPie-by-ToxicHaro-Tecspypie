@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="40">
+<meta name="app-version" content="41">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -99,6 +99,7 @@ header .st{font-size:12px;color:var(--dim)}
 #fxbar button{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;flex:0 0 auto;white-space:nowrap}
 #fxbar button.on{background:var(--accent);border-color:var(--accent)}
 #fxbar button.fxclose{background:rgba(255,255,255,.22);font-weight:700;position:sticky;left:0}
+#fxbar .fxnote{color:#cbd5ff;font-size:11.5px;align-self:center;padding:0 4px;flex:0 0 auto;white-space:nowrap;opacity:.95}
 /* news feed */
 #feedTabs{display:flex;gap:6px;padding:8px 10px 0;flex:0 0 auto}
 #feedTabs button{flex:1;background:var(--panel);border:1px solid var(--line);color:var(--dim);font:inherit;font-weight:600;padding:8px;border-radius:9px;cursor:pointer}
@@ -457,6 +458,7 @@ html[data-glass="on"] #chatDock{
     1. In <b>Safari</b>, tap the <b>Share</b> button (the square with an ↑) at the bottom of the screen.<br>
     2. Scroll down and tap <b>Add to Home Screen</b>.<br>
     3. Tap <b>Add</b> — DaRkSiDeNeT lands on your home screen and opens like a normal app.</p>
+  <p class="desc" style="margin:0;line-height:1.6;font-size:12.5px;color:var(--dim)"><b>Note for iPhone:</b> video-call filters show on your own screen only — Apple doesn't let any iPhone browser send a filtered camera to the other person. On Android they're sent both ways.</p>
   <p class="note">This must be done in <b>Safari</b> — Chrome on iPhone can't add to the home screen.</p>
   <button class="go" id="iosClose" style="width:100%">Got it</button>
 </div></div>
@@ -893,6 +895,7 @@ function setFilter(f){currentFilter=f||'none';try{localStorage.setItem('cp.vfx',
 function applyLocalFilterToSelf(){if(!IS_IOS)return;var sv=document.querySelector('#gtile-self video');if(sv)sv.style.filter=(currentFilter&&currentFilter!=='none')?currentFilter:'';}
 function buildFxBar(){var bar=$('#fxbar');if(!bar||bar.dataset.built)return;
   var x=document.createElement('button');x.textContent='\u2715';x.title='Close filters';x.className='fxclose';x.onclick=function(){bar.classList.add('hide');};bar.appendChild(x);
+  if(IS_IOS){var n=document.createElement('span');n.className='fxnote';n.textContent='\u2139 On iPhone the filter shows on your side only';bar.appendChild(n);}
   FX.forEach(function(p){var b=document.createElement('button');b.textContent=p[0];b.dataset.f=p[1];if(p[1]===currentFilter)b.classList.add('on');b.onclick=function(){setFilter(p[1]);};bar.appendChild(b);});bar.dataset.built='1';}
 function toggleFxBar(){var bar=$('#fxbar');if(!bar)return;buildFxBar();bar.classList.toggle('hide');}
 async function gsendTo(pid,sub,extra){if(!callS)return;await sendEncTo(callS,'rtc',Object.assign({sub,from:callS.pid,to:pid,name:callS.name},extra||{}));}
