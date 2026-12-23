@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="31">
+<meta name="app-version" content="32">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -89,6 +89,11 @@ header .st{font-size:12px;color:var(--dim)}
 #emojiGrid button{background:none;border:0;font-size:24px;cursor:pointer;padding:3px;border-radius:8px;line-height:1.15}
 #emojiGrid button:hover{background:var(--line)}
 #emojiGrid .emptynote{grid-column:1/-1;color:var(--dim);font-size:13px;padding:14px;text-align:center}
+/* fancy fonts picker */
+#fontbar{background:var(--panel);border-top:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:8px;scrollbar-width:thin}
+#fontbar button{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:7px 12px;font-size:16px;line-height:1.1;cursor:pointer;flex:0 0 auto;white-space:nowrap}
+#fontbar button:hover{background:var(--line)}
+#fontbar button.plain{font-weight:700}
 /* feed */
 #feedview{flex:1;display:flex;flex-direction:column;min-height:0}
 #feedlist{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
@@ -193,6 +198,7 @@ html[data-glass="on"] #tabs,
 html[data-glass="on"] #online,
 html[data-glass="on"] #navbar,
 html[data-glass="on"] #emojibar,
+html[data-glass="on"] #fontbar,
 html[data-glass="on"] .bar,
 html[data-glass="on"] #storyStrip,
 html[data-glass="on"] #deskTop,
@@ -346,10 +352,12 @@ html[data-glass="on"] #chatDock{
   <div id="emojiCats"></div>
   <div id="emojiGrid"></div>
 </div>
+<div id="fontbar" class="hide"></div>
 <div id="bar" class="bar hide">
   <input id="fileInput" type="file" class="hide" accept="image/*,video/*,audio/*,.pdf,.txt,.zip,.doc,.docx">
   <button class="circbtn plainbtn" id="attach" title="Send a photo or file">📎</button>
   <button class="circbtn plainbtn" id="emojiBtn" title="Emoji">😀</button>
+  <button class="circbtn plainbtn" id="fontBtn" title="Fancy fonts">𝐀</button>
   <textarea id="text" rows="1" placeholder="Encrypted message…"></textarea>
   <button class="circbtn" id="send">➤</button>
 </div>
@@ -524,7 +532,7 @@ function emojiListFor(c){return c.recent?emojiRecent():c.list.split(' ');}
 function buildEmoji(){const cats=$('#emojiCats');cats.innerHTML='';EMOJI_CATS.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c.icon;b.title=c.name;b.onclick=()=>setEmojiCat(i);cats.appendChild(b);});setEmojiCat(emojiRecent().length?0:1);}
 function renderEmojiGrid(arr){const g=$('#emojiGrid');g.innerHTML='';const seen=new Set();let n=0;arr.forEach(e=>{if(!e||seen.has(e))return;seen.add(e);const b=document.createElement('button');b.textContent=e;b.onclick=()=>insertEmoji(e);g.appendChild(b);n++;});if(!n){const d=document.createElement('div');d.className='emptynote';d.textContent='No emoji here yet — pick some and they’ll show up.';g.appendChild(d);}g.scrollTop=0;}
 function setEmojiCat(i){emojiCatIdx=i;[...$('#emojiCats').children].forEach((b,j)=>b.classList.toggle('on',j===i));renderEmojiGrid(emojiListFor(EMOJI_CATS[i]));}
-function toggleEmoji(target){emojiTarget=target;const bar=$('#emojibar');const show=bar.classList.contains('hide');bar.classList.toggle('hide');if(show)setEmojiCat(emojiCatIdx);}
+function toggleEmoji(target){emojiTarget=target;const bar=$('#emojibar');const show=bar.classList.contains('hide');bar.classList.toggle('hide');if(show){const fb=$('#fontbar');if(fb)fb.classList.add('hide');setEmojiCat(emojiCatIdx);}}
 function insertEmoji(e){const el=$(emojiTarget);if(!el)return;el.value+=e;el.focus();if(el.id==='text')autosize();emojiPushRecent(e);}
 
 /* ---------- sessions / tabs ---------- */
@@ -962,7 +970,7 @@ $('#btnVideo').onclick=()=>startCall(true);$('#btnVoice').onclick=()=>startCall(
 $('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;$('#ccHang').onclick=()=>endCall();
 $('#vol').oninput=e=>{const v=(+e.target.value)/100;document.querySelectorAll('#gtiles video').forEach(el=>{if(!el.closest('#gtile-self'))el.volume=v;});$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
 $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
-(function(){var ids=['hdr','tabs','online','warn','msgwrap','typing','emojibar','bar'];
+(function(){var ids=['hdr','tabs','online','warn','msgwrap','typing','emojibar','fontbar','bar'];
   var first=document.getElementById('hdr');if(!first||!first.parentNode)return;
   var dock=document.createElement('div');dock.id='chatDock';first.parentNode.insertBefore(dock,first);
   ids.forEach(function(id){var el=document.getElementById(id);if(el)dock.appendChild(el);});
@@ -1046,6 +1054,52 @@ if($('#updBtn'))$('#updBtn').onclick=checkUpdates;
 if($('#wallBtn'))$('#wallBtn').onclick=()=>$('#wallFile').click();
 if($('#wallClear'))$('#wallClear').onclick=()=>{try{localStorage.removeItem('cp.wall');}catch(e){}setWall('');};
 if($('#wallFile'))$('#wallFile').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const url=await wallToDataUrl(f);try{localStorage.setItem('cp.wall',url);}catch(err){alert('That image is too big to save \u2014 try a smaller one.');return;}setWall(url);const cur=parseInt(localStorage.getItem('cp.glass')||'0',10);if(cur<=0)applyGlass(40);}catch(err){alert('Could not load that image.');}e.target.value='';};
+/* ===== fancy fonts (Unicode text styler) ===== */
+function ffBuild(upper,lower,digit,exc){return function(s){var out="",i,ch,code;for(i=0;i<s.length;i++){ch=s[i];code=s.charCodeAt(i);if(exc&&exc[ch]){out+=exc[ch];continue;}if(code>=65&&code<=90)out+=String.fromCodePoint(upper+(code-65));else if(code>=97&&code<=122)out+=String.fromCodePoint(lower+(code-97));else if(digit&&code>=48&&code<=57)out+=String.fromCodePoint(digit+(code-48));else out+=ch;}return out;};}
+function ffCombine(mark){return function(s){var o="",i;for(i=0;i<s.length;i++){o+=s[i];if(s[i].trim())o+=mark;}return o;};}
+var ffScript={B:"\u212C",E:"\u2130",F:"\u2131",H:"\u210B",I:"\u2110",L:"\u2112",M:"\u2133",R:"\u211B",e:"\u212F",g:"\u210A",o:"\u2134"};
+var ffFrak={C:"\u212D",H:"\u210C",I:"\u2111",R:"\u211C",Z:"\u2128"};
+var ffDbl={C:"\u2102",H:"\u210D",N:"\u2115",P:"\u2119",Q:"\u211A",R:"\u211D",Z:"\u2124"};
+function ffCircled(s){var o="",i;for(i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c>=65&&c<=90)o+=String.fromCodePoint(0x24B6+(c-65));else if(c>=97&&c<=122)o+=String.fromCodePoint(0x24D0+(c-97));else if(c===48)o+="\u24EA";else if(c>=49&&c<=57)o+=String.fromCodePoint(0x2460+(c-49));else o+=s[i];}return o;}
+function ffSquared(s){var t=s.toUpperCase(),o="",i;for(i=0;i<t.length;i++){var c=t.charCodeAt(i);if(c>=65&&c<=90)o+=String.fromCodePoint(0x1F130+(c-65));else o+=t[i];}return o;}
+var ffScmap={a:"\u1D00",b:"\u0299",c:"\u1D04",d:"\u1D05",e:"\u1D07",f:"\uA730",g:"\u0262",h:"\u029C",i:"\u026A",j:"\u1D0A",k:"\u1D0B",l:"\u029F",m:"\u1D0D",n:"\u0274",o:"\u1D0F",p:"\u1D18",q:"\u01EB",r:"\u0280",s:"\uA731",t:"\u1D1B",u:"\u1D1C",v:"\u1D20",w:"\u1D21",x:"x",y:"\u028F",z:"\u1D22"};
+function ffSmallcaps(s){var o="",i;for(i=0;i<s.length;i++){var c=s[i],l=c.toLowerCase();o+=ffScmap[l]?ffScmap[l]:c;}return o;}
+var ffFlip={a:"\u0250",b:"q",c:"\u0254",d:"p",e:"\u01DD",f:"\u025F",g:"\u0183",h:"\u0265",i:"\u1D09",j:"\u027E",k:"\u029E",l:"l",m:"\u026F",n:"u",o:"o",p:"d",q:"b",r:"\u0279",s:"s",t:"\u0287",u:"n",v:"\u028C",w:"\u028D",x:"x",y:"\u028E",z:"z",A:"\u2200",B:"\u15FA",C:"\u0186",D:"\u15E1",E:"\u018E",F:"\u2132",G:"\u05E4",H:"H",I:"I",J:"\u017F",K:"\u29E8",L:"\u2142",M:"W",N:"N",O:"O",P:"\u0500",Q:"\u038C",R:"\u1D1A",S:"S",T:"\u22A5",U:"\u2229",V:"\u039B",W:"M",X:"X",Y:"\u2144",Z:"Z","1":"\u0196","2":"\u1105","3":"\u0190","4":"\u3123","5":"\u03DB","6":"9","7":"\u3125","8":"8","9":"6","0":"0",".":"\u02D9",",":"'","?":"\u00BF","!":"\u00A1","(":")",")":"(","[":"]","]":"[","&":"\u214B","_":"\u203E"};
+function ffUpsidedown(s){var o="",i;for(i=0;i<s.length;i++){var c=s[i];o+=(ffFlip[c]||c);}return o.split("").reverse().join("");}
+var FF_STYLES=[
+  {n:"Serif Bold",f:ffBuild(0x1D400,0x1D41A,0x1D7CE)},
+  {n:"Serif Italic",f:ffBuild(0x1D434,0x1D44E,0,{h:"\u210E"})},
+  {n:"Serif Bold Italic",f:ffBuild(0x1D468,0x1D482,0)},
+  {n:"Sans",f:ffBuild(0x1D5A0,0x1D5BA,0x1D7E2)},
+  {n:"Sans Bold",f:ffBuild(0x1D5D4,0x1D5EE,0x1D7EC)},
+  {n:"Sans Italic",f:ffBuild(0x1D608,0x1D622,0)},
+  {n:"Sans Bold Italic",f:ffBuild(0x1D63C,0x1D656,0)},
+  {n:"Script",f:ffBuild(0x1D49C,0x1D4B6,0,ffScript)},
+  {n:"Bold Script",f:ffBuild(0x1D4D0,0x1D4EA,0)},
+  {n:"Fraktur",f:ffBuild(0x1D504,0x1D51E,0,ffFrak)},
+  {n:"Bold Fraktur",f:ffBuild(0x1D56C,0x1D586,0)},
+  {n:"Double-struck",f:ffBuild(0x1D538,0x1D552,0x1D7D8,ffDbl)},
+  {n:"Monospace",f:ffBuild(0x1D670,0x1D68A,0x1D7F6)},
+  {n:"Small Caps",f:ffSmallcaps},
+  {n:"Circled",f:ffCircled},
+  {n:"Squared",f:ffSquared},
+  {n:"Fullwidth",f:function(s){var o="",i;for(i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c===32)o+="\u3000";else if(c>=33&&c<=126)o+=String.fromCodePoint(0xFF00+(c-32));else o+=s[i];}return o;}},
+  {n:"Strikethrough",f:ffCombine("\u0336")},
+  {n:"Underline",f:ffCombine("\u0332")},
+  {n:"Upside down",f:ffUpsidedown}
+];
+var ffMixNames={"Serif Bold":1,"Serif Italic":1,"Serif Bold Italic":1,"Sans":1,"Sans Bold":1,"Sans Italic":1,"Sans Bold Italic":1,"Script":1,"Bold Script":1,"Fraktur":1,"Bold Fraktur":1,"Double-struck":1,"Monospace":1,"Small Caps":1,"Circled":1};
+var ffMix=FF_STYLES.filter(function(st){return ffMixNames[st.n];}).map(function(st){return st.f;});
+function ffRandom(s){var o="",i;for(i=0;i<s.length;i++){var ch=s[i];if(!ch.trim()){o+=ch;continue;}o+=ffMix[Math.floor(Math.random()*ffMix.length)](ch);}return o;}
+var fontBase="";
+function applyFont(fn){var t=$('#text');if(!t)return;t.value=fn(fontBase);t.dispatchEvent(new Event('input'));t.focus();}
+function buildFontBar(){var fb=$('#fontbar');if(!fb||fb.dataset.built)return;
+  var plain=document.createElement('button');plain.className='plain';plain.textContent='Aa';plain.title='Plain (undo style)';plain.onclick=function(){applyFont(function(s){return s;});};fb.appendChild(plain);
+  FF_STYLES.forEach(function(st){var b=document.createElement('button');b.textContent=st.f('Aa');b.title=st.n;b.onclick=function(){applyFont(st.f);};fb.appendChild(b);});
+  var rm=document.createElement('button');rm.textContent='\uD83C\uDFB2';rm.title='Random mix';rm.onclick=function(){applyFont(ffRandom);};fb.appendChild(rm);
+  fb.dataset.built='1';}
+function toggleFontBar(){var fb=$('#fontbar');if(!fb)return;var show=fb.classList.contains('hide');if(show){fontBase=($('#text').value||'');buildFontBar();fb.classList.remove('hide');var eb=$('#emojibar');if(eb)eb.classList.add('hide');}else{fb.classList.add('hide');}}
+if($('#fontBtn'))$('#fontBtn').onclick=toggleFontBar;
 checkPin();
 </script>
 </body></html>
