@@ -183,6 +183,24 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
 .msg .bd{-webkit-user-select:text;user-select:text}
 .msg .bd a.lnk{color:var(--cyan);text-decoration:underline;word-break:break-all}
 .msg.me .bd a.lnk{color:#fff}
+/* ---------- see-through / glass UI ---------- */
+#bgwall{position:fixed;inset:0;z-index:-2;display:none;background:radial-gradient(1100px 760px at 28% 8%,#1b2a33,#0b1114 72%);background-size:cover;background-position:center}
+html[data-glass="on"] #bgwall{display:block}
+html[data-glass="on"] body{background:transparent}
+html[data-glass="on"] #hdr,
+html[data-glass="on"] #tabs,
+html[data-glass="on"] #online,
+html[data-glass="on"] #navbar,
+html[data-glass="on"] #emojibar,
+html[data-glass="on"] .bar,
+html[data-glass="on"] #storyStrip,
+html[data-glass="on"] #deskTop,
+html[data-glass="on"] #deskLeft,
+html[data-glass="on"] #deskRight,
+html[data-glass="on"] #chatDock{
+  background:color-mix(in srgb, var(--panel) calc(var(--ui-alpha,.6) * 100%), transparent) !important;
+  -webkit-backdrop-filter:blur(13px) saturate(1.1);backdrop-filter:blur(13px) saturate(1.1);
+}
 #vol::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;cursor:pointer}
 
 /* desktop social shell (wide screens only) */
@@ -237,7 +255,8 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
   #chatDock:has(> #hdr.hide){display:none}
 }
 </style>
-<script>try{var _t=localStorage.getItem('cp.theme');if(_t)document.documentElement.setAttribute('data-theme',_t);var _b=localStorage.getItem('cp.bubble');if(_b)document.documentElement.setAttribute('data-bubble',_b);}catch(e){}</script></head><body>
+<script>try{var _t=localStorage.getItem('cp.theme');if(_t)document.documentElement.setAttribute('data-theme',_t);var _b=localStorage.getItem('cp.bubble');if(_b)document.documentElement.setAttribute('data-bubble',_b);var _g=parseInt(localStorage.getItem('cp.glass')||'0',10);if(_g>0){document.documentElement.setAttribute('data-glass','on');document.documentElement.style.setProperty('--ui-alpha',String(1-_g/100));}}catch(e){}</script></head><body>
+<div id="bgwall" aria-hidden="true"></div>
 <div id="deskTop" class="deskonly">
   <div class="dt-brand">DaRkSiDeNeT</div>
   <input id="deskSearch" type="search" placeholder="Search this room…" autocomplete="off">
@@ -348,6 +367,11 @@ html[data-bubble="outline"] .msg.them{background:transparent;border:1.5px solid 
     <select id="themeSel"><option value="midnight">Midnight (default)</option><option value="crimson">Crimson — black &amp; red</option><option value="matrix">Matrix — black &amp; green</option><option value="amber">Amber — black &amp; gold</option><option value="violet">Violet</option></select></div>
   <div class="row"><div><div class="lab">Chat bubbles</div><div class="desc">Shape &amp; style of message bubbles</div></div>
     <select id="bubbleSel"><option value="rounded">Rounded (default)</option><option value="pill">Pill</option><option value="square">Square</option><option value="outline">Outline</option></select></div>
+  <div class="row"><div><div class="lab">See-through UI</div><div class="desc">Frosted glass &mdash; chat bubbles stay solid</div></div>
+    <input type="range" id="glassSlider" min="0" max="85" step="5" value="0" style="width:120px"></div>
+  <div class="row"><div><div class="lab">Wallpaper</div><div class="desc">Shown behind the glass</div></div>
+    <span><button class="iconbtn" id="wallBtn">Choose</button> <button class="iconbtn" id="wallClear">Clear</button></span></div>
+  <input type="file" id="wallFile" accept="image/*" class="hide">
   <div class="row"><div><div class="lab">Browse all rooms</div><div class="desc">See and join every room (public &amp; private)</div></div><button class="iconbtn" id="browseMenuBtn">Open</button></div>
   <div class="row"><div><div class="lab">Safety code</div><div class="desc">Compare with your friends to confirm nobody's listening</div></div></div>
   <div class="code" id="safetyCode">…</div>
@@ -993,6 +1017,20 @@ applyTheme(localStorage.getItem('cp.theme')||'midnight');
 function applyBubble(b){const ok=['rounded','pill','square','outline'].includes(b)?b:'rounded';document.documentElement.setAttribute('data-bubble',ok);try{localStorage.setItem('cp.bubble',ok);}catch(e){}const s=$('#bubbleSel');if(s)s.value=ok;}
 $('#bubbleSel').onchange=e=>applyBubble(e.target.value);
 applyBubble(localStorage.getItem('cp.bubble')||'rounded');
+/* see-through / glass UI */
+function applyGlass(v){v=Math.max(0,Math.min(85,parseInt(v,10)||0));const r=document.documentElement;
+  if(v<=0){r.removeAttribute('data-glass');r.style.removeProperty('--ui-alpha');}
+  else{r.setAttribute('data-glass','on');r.style.setProperty('--ui-alpha',String(1-v/100));}
+  try{localStorage.setItem('cp.glass',String(v));}catch(e){}
+  const s=$('#glassSlider');if(s)s.value=String(v);}
+function setWall(url){const w=$('#bgwall');if(w)w.style.backgroundImage=url?('url("'+url+'")'):'';}
+(function(){try{const u=localStorage.getItem('cp.wall');if(u)setWall(u);}catch(e){}})();
+function wallToDataUrl(file){return new Promise((res,rej)=>{const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>{const max=1600;let w=img.width,h=img.height;const sc=Math.min(1,max/Math.max(w,h));w=Math.round(w*sc);h=Math.round(h*sc);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);try{res(c.toDataURL('image/jpeg',0.82));}catch(e){rej(e);}};img.onerror=rej;img.src=rd.result;};rd.onerror=rej;rd.readAsDataURL(file);});}
+if($('#glassSlider'))$('#glassSlider').oninput=e=>applyGlass(e.target.value);
+applyGlass(localStorage.getItem('cp.glass')||'0');
+if($('#wallBtn'))$('#wallBtn').onclick=()=>$('#wallFile').click();
+if($('#wallClear'))$('#wallClear').onclick=()=>{try{localStorage.removeItem('cp.wall');}catch(e){}setWall('');};
+if($('#wallFile'))$('#wallFile').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const url=await wallToDataUrl(f);try{localStorage.setItem('cp.wall',url);}catch(err){alert('That image is too big to save \u2014 try a smaller one.');return;}setWall(url);const cur=parseInt(localStorage.getItem('cp.glass')||'0',10);if(cur<=0)applyGlass(40);}catch(err){alert('Could not load that image.');}e.target.value='';};
 checkPin();
 </script>
 </body></html>
