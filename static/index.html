@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="39">
+<meta name="app-version" content="40">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -889,7 +889,8 @@ function buildFilteredStream(stream){
     return out;
   }catch(e){stopFx();return stream;}
 }
-function setFilter(f){currentFilter=f||'none';try{localStorage.setItem('cp.vfx',currentFilter);}catch(e){}var bar=$('#fxbar');if(bar)Array.prototype.forEach.call(bar.querySelectorAll('button'),function(b){b.classList.toggle('on',b.dataset.f===currentFilter);});}
+function setFilter(f){currentFilter=f||'none';try{localStorage.setItem('cp.vfx',currentFilter);}catch(e){}var bar=$('#fxbar');if(bar)Array.prototype.forEach.call(bar.querySelectorAll('button'),function(b){b.classList.toggle('on',b.dataset.f===currentFilter);});applyLocalFilterToSelf();}
+function applyLocalFilterToSelf(){if(!IS_IOS)return;var sv=document.querySelector('#gtile-self video');if(sv)sv.style.filter=(currentFilter&&currentFilter!=='none')?currentFilter:'';}
 function buildFxBar(){var bar=$('#fxbar');if(!bar||bar.dataset.built)return;
   var x=document.createElement('button');x.textContent='\u2715';x.title='Close filters';x.className='fxclose';x.onclick=function(){bar.classList.add('hide');};bar.appendChild(x);
   FX.forEach(function(p){var b=document.createElement('button');b.textContent=p[0];b.dataset.f=p[1];if(p[1]===currentFilter)b.classList.add('on');b.onclick=function(){setFilter(p[1]);};bar.appendChild(b);});bar.dataset.built='1';}
@@ -911,12 +912,12 @@ function makePeer(pid,name){
 }
 function dropPeer(pid){const peer=peers.get(pid);if(!peer)return;try{peer.pc.close();}catch(e){}peers.delete(pid);removeTile(pid);
   if(callActive&&peers.size===0)endCall(false);else setCallState();}
-function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccFx').classList.toggle('hide',!video||IS_IOS);$('#fxbar').classList.add('hide');$('#ccScreen').classList.remove('hide');}
+function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccFx').classList.toggle('hide',!video);$('#fxbar').classList.add('hide');$('#ccScreen').classList.remove('hide');}
 function setCallState(){const n=peers.size;const conn=[...peers.values()].filter(x=>x.pc.connectionState==='connected').length;
   $('#callState').textContent=n===0?'waiting for others\u2026':(conn+' of '+n+' connected \ud83d\udd12');}
 function tileHTML(id,label,muted){return '<div class="gtile" id="'+id+'"><video autoplay playsinline '+(muted?'muted':'')+'></video><div class="gname">'+esc(label)+'</div></div>';}
 function updateGrid(){const g=$('#gtiles');if(!g)return;const n=g.children.length;let cols=1;if(n>1)cols=2;if(n>4)cols=3;if(n>9)cols=4;g.style.gridTemplateColumns='repeat('+cols+',1fr)';}
-function addSelfTile(){const g=$('#gtiles');if(!g||document.getElementById('gtile-self'))return;g.insertAdjacentHTML('beforeend',tileHTML('gtile-self','You',true));setSelfTileStream(localStream);updateGrid();}
+function addSelfTile(){const g=$('#gtiles');if(!g||document.getElementById('gtile-self'))return;g.insertAdjacentHTML('beforeend',tileHTML('gtile-self','You',true));setSelfTileStream(localStream);applyLocalFilterToSelf();updateGrid();}
 function setSelfTileStream(st){const el=document.querySelector('#gtile-self video');if(el)el.srcObject=st;}
 function addTile(peer){const g=$('#gtiles');const id='gtile-'+peer.pid;if(!g||document.getElementById(id))return;g.insertAdjacentHTML('beforeend',tileHTML(id,peer.name,false));updateGrid();}
 function attachTile(peer){const el=document.querySelector('#gtile-'+peer.pid+' video');if(el){el.srcObject=peer.stream;try{el.play();}catch(e){}}}
