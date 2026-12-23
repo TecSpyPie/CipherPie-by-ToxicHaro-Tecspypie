@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="34">
+<meta name="app-version" content="35">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -95,7 +95,7 @@ header .st{font-size:12px;color:var(--dim)}
 #fontbar button:hover{background:var(--line)}
 #fontbar button.plain{font-weight:700}
 /* video call filter strip */
-#fxbar{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;scrollbar-width:thin;justify-content:flex-start}
+#fxbar{position:absolute;left:0;right:0;bottom:calc(104px + env(safe-area-inset-bottom));z-index:3;display:flex;gap:6px;overflow-x:auto;padding:8px 12px;scrollbar-width:thin;justify-content:flex-start;background:linear-gradient(transparent,#000a 40%,#000a)}
 #fxbar button{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;flex:0 0 auto;white-space:nowrap}
 #fxbar button.on{background:var(--accent);border-color:var(--accent)}
 /* news feed */
