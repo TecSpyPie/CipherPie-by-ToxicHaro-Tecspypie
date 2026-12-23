@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="38">
+<meta name="app-version" content="39">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -858,6 +858,7 @@ const ICE=[
 ];
 let localStream=null,callActive=false,wantVideo=true,camTrack=null,callS=null,screenSharing=false,screenStream=null;
 let rawStream=null,fxVideo=null,fxCanvas=null,fxCtx=null,fxRAF=0;
+var IS_IOS=/iPhone|iPad|iPod/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&(navigator.maxTouchPoints||0)>1);
 let currentFilter=(function(){try{return localStorage.getItem('cp.vfx')||'none';}catch(e){return 'none';}})();
 const peers=new Map();   // pid -> {pid,name,pc,stream,polite,makingOffer,ignoreOffer,screenSender,wasCam}
 let gInvite=null;        // incoming ring: {S,from,name,video}
@@ -910,7 +911,7 @@ function makePeer(pid,name){
 }
 function dropPeer(pid){const peer=peers.get(pid);if(!peer)return;try{peer.pc.close();}catch(e){}peers.delete(pid);removeTile(pid);
   if(callActive&&peers.size===0)endCall(false);else setCallState();}
-function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccFx').classList.toggle('hide',!video);$('#fxbar').classList.add('hide');$('#ccScreen').classList.remove('hide');}
+function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccFx').classList.toggle('hide',!video||IS_IOS);$('#fxbar').classList.add('hide');$('#ccScreen').classList.remove('hide');}
 function setCallState(){const n=peers.size;const conn=[...peers.values()].filter(x=>x.pc.connectionState==='connected').length;
   $('#callState').textContent=n===0?'waiting for others\u2026':(conn+' of '+n+' connected \ud83d\udd12');}
 function tileHTML(id,label,muted){return '<div class="gtile" id="'+id+'"><video autoplay playsinline '+(muted?'muted':'')+'></video><div class="gname">'+esc(label)+'</div></div>';}
@@ -924,7 +925,7 @@ async function startCall(video){
   if(callActive||!active||$('#btnVideo').disabled)return;
   callS=active;wantVideo=video;callActive=true;
   try{rawStream=await getMedia(video);}catch(e){callActive=false;callS=null;alert('Could not access your '+(video?'camera/mic':'microphone')+'.');return;}
-  localStream=(video&&rawStream.getVideoTracks().length)?buildFilteredStream(rawStream):rawStream;
+  localStream=(video&&rawStream.getVideoTracks().length&&!IS_IOS)?buildFilteredStream(rawStream):rawStream;
   camTrack=localStream.getVideoTracks()[0]||null;
   showCallUI(video);addSelfTile();setCallState();
   await gbroadcast('ring',{video});startRing();
@@ -933,7 +934,7 @@ async function acceptCall(){
   $('#incoming').classList.add('hide');stopRing();if(!gInvite)return;
   const inv=gInvite;gInvite=null;callS=inv.S;wantVideo=!!inv.video;callActive=true;switchTo(inv.S);
   try{rawStream=await getMedia(inv.video);}catch(e){callActive=false;callS=null;alert('Could not access your camera/mic.');return;}
-  localStream=(inv.video&&rawStream.getVideoTracks().length)?buildFilteredStream(rawStream):rawStream;
+  localStream=(inv.video&&rawStream.getVideoTracks().length&&!IS_IOS)?buildFilteredStream(rawStream):rawStream;
   camTrack=localStream.getVideoTracks()[0]||null;
   showCallUI(inv.video);addSelfTile();setCallState();
   await gbroadcast('joincall',{video:inv.video});
