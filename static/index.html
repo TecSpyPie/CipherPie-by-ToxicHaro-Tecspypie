@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="32">
+<meta name="app-version" content="33">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -94,6 +94,10 @@ header .st{font-size:12px;color:var(--dim)}
 #fontbar button{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:7px 12px;font-size:16px;line-height:1.1;cursor:pointer;flex:0 0 auto;white-space:nowrap}
 #fontbar button:hover{background:var(--line)}
 #fontbar button.plain{font-weight:700}
+/* video call filter strip */
+#fxbar{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;scrollbar-width:thin;justify-content:flex-start}
+#fxbar button{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;flex:0 0 auto;white-space:nowrap}
+#fxbar button.on{background:var(--accent);border-color:var(--accent)}
 /* feed */
 #feedview{flex:1;display:flex;flex-direction:column;min-height:0}
 #feedlist{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
@@ -444,10 +448,12 @@ html[data-glass="on"] #chatDock{
 <div id="call" class="hide">
   <div id="gtiles"></div>
   <div id="callTop"><div class="nm" id="callName">Friend</div><div class="cst" id="callState">connecting…</div></div>
+  <div id="fxbar" class="hide"></div>
   <div id="callControls">
     <button class="cc" id="ccMic" title="Mute">🎙️</button>
     <button class="cc" id="ccCam" title="Camera">🎥</button>
     <button class="cc" id="ccScreen" title="Share screen">🖥️</button>
+    <button class="cc" id="ccFx" title="Video filter">✨</button>
     <div id="volwrap" title="Speaker volume">🔊<input type="range" id="vol" min="0" max="100" value="100"></div>
     <button class="cc hang" id="ccHang" title="Hang up">📵</button>
   </div>
@@ -803,9 +809,30 @@ const ICE=[
   {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
 ];
 let localStream=null,callActive=false,wantVideo=true,camTrack=null,callS=null,screenSharing=false,screenStream=null;
+let rawStream=null,fxVideo=null,fxCanvas=null,fxCtx=null,fxRAF=0;
+let currentFilter=(function(){try{return localStorage.getItem('cp.vfx')||'none';}catch(e){return 'none';}})();
 const peers=new Map();   // pid -> {pid,name,pc,stream,polite,makingOffer,ignoreOffer,screenSender,wasCam}
 let gInvite=null;        // incoming ring: {S,from,name,video}
 async function getMedia(video){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:video?{facingMode:'user'}:false});}
+/* ---- video filters: run the camera through a canvas so peers see the effect ---- */
+var FX=[["None","none"],["Grayscale","grayscale(1)"],["Noir","grayscale(1) contrast(1.4) brightness(.9)"],["Sepia","sepia(.85)"],["Vintage","sepia(.5) contrast(1.2) brightness(.95) saturate(1.3)"],["Warm","sepia(.3) saturate(1.5)"],["Cool","hue-rotate(170deg) saturate(1.2)"],["Pop","saturate(2) contrast(1.1)"],["Bright","brightness(1.3) contrast(1.05)"],["Night vision","grayscale(1) brightness(1.2) sepia(1) hue-rotate(60deg) saturate(6)"],["Invert","invert(1)"],["Blur","blur(5px)"]];
+function stopFx(){if(fxRAF){cancelAnimationFrame(fxRAF);fxRAF=0;}if(fxVideo){try{fxVideo.pause();}catch(e){}fxVideo.srcObject=null;fxVideo=null;}fxCanvas=null;fxCtx=null;}
+function buildFilteredStream(stream){
+  var vtrack=stream.getVideoTracks()[0];if(!vtrack)return stream;
+  fxVideo=document.createElement('video');fxVideo.muted=true;fxVideo.autoplay=true;fxVideo.playsInline=true;fxVideo.srcObject=new MediaStream([vtrack]);
+  fxCanvas=document.createElement('canvas');fxCanvas.width=640;fxCanvas.height=480;fxCtx=fxCanvas.getContext('2d');
+  function size(){var vw=fxVideo.videoWidth||640,vh=fxVideo.videoHeight||480;var w=Math.min(vw,640);var h=Math.round(w*vh/vw);if(w&&h){fxCanvas.width=w;fxCanvas.height=h;}}
+  fxVideo.onloadedmetadata=function(){size();try{fxVideo.play();}catch(e){}};
+  try{fxVideo.play();}catch(e){}
+  function draw(){try{if(fxVideo&&fxVideo.readyState>=2){fxCtx.filter=currentFilter||'none';fxCtx.drawImage(fxVideo,0,0,fxCanvas.width,fxCanvas.height);}}catch(e){}fxRAF=requestAnimationFrame(draw);}
+  draw();
+  var cap=fxCanvas.captureStream(24);var out=new MediaStream();var cv=cap.getVideoTracks()[0];if(cv)out.addTrack(cv);
+  stream.getAudioTracks().forEach(function(t){out.addTrack(t);});
+  return out;
+}
+function setFilter(f){currentFilter=f||'none';try{localStorage.setItem('cp.vfx',currentFilter);}catch(e){}var bar=$('#fxbar');if(bar)Array.prototype.forEach.call(bar.querySelectorAll('button'),function(b){b.classList.toggle('on',b.dataset.f===currentFilter);});}
+function buildFxBar(){var bar=$('#fxbar');if(!bar||bar.dataset.built)return;FX.forEach(function(p){var b=document.createElement('button');b.textContent=p[0];b.dataset.f=p[1];if(p[1]===currentFilter)b.classList.add('on');b.onclick=function(){setFilter(p[1]);};bar.appendChild(b);});bar.dataset.built='1';}
+function toggleFxBar(){var bar=$('#fxbar');if(!bar)return;buildFxBar();bar.classList.toggle('hide');}
 async function gsendTo(pid,sub,extra){if(!callS)return;await sendEncTo(callS,'rtc',Object.assign({sub,from:callS.pid,to:pid,name:callS.name},extra||{}));}
 async function gbroadcast(sub,extra){if(!callS)return;await sendEncTo(callS,'rtc',Object.assign({sub,from:callS.pid,name:callS.name},extra||{}));}
 function makePeer(pid,name){
@@ -823,7 +850,7 @@ function makePeer(pid,name){
 }
 function dropPeer(pid){const peer=peers.get(pid);if(!peer)return;try{peer.pc.close();}catch(e){}peers.delete(pid);removeTile(pid);
   if(callActive&&peers.size===0)endCall(false);else setCallState();}
-function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccScreen').classList.remove('hide');}
+function showCallUI(video){$('#call').classList.remove('hide');$('#callName').textContent=(callS&&callS.room)||'Call';$('#ccCam').classList.toggle('hide',!video);$('#ccFx').classList.toggle('hide',!video);$('#fxbar').classList.add('hide');$('#ccScreen').classList.remove('hide');}
 function setCallState(){const n=peers.size;const conn=[...peers.values()].filter(x=>x.pc.connectionState==='connected').length;
   $('#callState').textContent=n===0?'waiting for others\u2026':(conn+' of '+n+' connected \ud83d\udd12');}
 function tileHTML(id,label,muted){return '<div class="gtile" id="'+id+'"><video autoplay playsinline '+(muted?'muted':'')+'></video><div class="gname">'+esc(label)+'</div></div>';}
@@ -836,7 +863,8 @@ function removeTile(pid){const el=document.getElementById('gtile-'+pid);if(el)el
 async function startCall(video){
   if(callActive||!active||$('#btnVideo').disabled)return;
   callS=active;wantVideo=video;callActive=true;
-  try{localStream=await getMedia(video);}catch(e){callActive=false;callS=null;alert('Could not access your '+(video?'camera/mic':'microphone')+'.');return;}
+  try{rawStream=await getMedia(video);}catch(e){callActive=false;callS=null;alert('Could not access your '+(video?'camera/mic':'microphone')+'.');return;}
+  localStream=(video&&rawStream.getVideoTracks().length)?buildFilteredStream(rawStream):rawStream;
   camTrack=localStream.getVideoTracks()[0]||null;
   showCallUI(video);addSelfTile();setCallState();
   await gbroadcast('ring',{video});startRing();
@@ -844,7 +872,8 @@ async function startCall(video){
 async function acceptCall(){
   $('#incoming').classList.add('hide');stopRing();if(!gInvite)return;
   const inv=gInvite;gInvite=null;callS=inv.S;wantVideo=!!inv.video;callActive=true;switchTo(inv.S);
-  try{localStream=await getMedia(inv.video);}catch(e){callActive=false;callS=null;alert('Could not access your camera/mic.');return;}
+  try{rawStream=await getMedia(inv.video);}catch(e){callActive=false;callS=null;alert('Could not access your camera/mic.');return;}
+  localStream=(inv.video&&rawStream.getVideoTracks().length)?buildFilteredStream(rawStream):rawStream;
   camTrack=localStream.getVideoTracks()[0]||null;
   showCallUI(inv.video);addSelfTile();setCallState();
   await gbroadcast('joincall',{video:inv.video});
@@ -873,10 +902,11 @@ function endCall(tell){stopRing();if(tell!==false)gbroadcast('leave');callActive
   peers.forEach(peer=>{try{peer.pc.close();}catch(e){}});peers.clear();
   if(screenStream){try{screenStream.getTracks().forEach(t=>t.stop());}catch(e){}screenStream=null;}
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+  if(rawStream){try{rawStream.getTracks().forEach(t=>t.stop());}catch(e){}rawStream=null;}stopFx();
   camTrack=null;callS=null;screenSharing=false;$('#ccScreen').classList.remove('off');
   const g=$('#gtiles');if(g)g.innerHTML='';$('#call').classList.add('hide');$('#incoming').classList.add('hide');}
 function toggleMic(){if(!localStream)return;const a=localStream.getAudioTracks()[0];if(!a)return;a.enabled=!a.enabled;$('#ccMic').classList.toggle('off',!a.enabled);$('#ccMic').textContent=a.enabled?'\ud83c\udf99\ufe0f':'\ud83d\udd07';}
-function toggleCam(){if(!localStream)return;const v=localStream.getVideoTracks()[0];if(!v)return;v.enabled=!v.enabled;$('#ccCam').classList.toggle('off',!v.enabled);$('#ccCam').textContent=v.enabled?'\ud83c\udfa5':'\ud83d\udeab';}
+function toggleCam(){if(!localStream)return;const v=localStream.getVideoTracks()[0];if(!v)return;const on=!v.enabled;v.enabled=on;if(rawStream){const rv=rawStream.getVideoTracks()[0];if(rv)rv.enabled=on;}$('#ccCam').classList.toggle('off',!on);$('#ccCam').textContent=on?'\ud83c\udfa5':'\ud83d\udeab';}
 async function shareScreen(){
   if(!callActive)return;
   if(screenSharing){stopScreenShare();return;}
@@ -967,7 +997,7 @@ $('#feedPost').onclick=postFeed;
 $('#feedText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();postFeed();}});
 $('#leave').onclick=()=>{if(active)closeTab(active);};
 $('#btnVideo').onclick=()=>startCall(true);$('#btnVoice').onclick=()=>startCall(false);
-$('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;$('#ccHang').onclick=()=>endCall();
+$('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;if($('#ccFx'))$('#ccFx').onclick=toggleFxBar;$('#ccHang').onclick=()=>endCall();
 $('#vol').oninput=e=>{const v=(+e.target.value)/100;document.querySelectorAll('#gtiles video').forEach(el=>{if(!el.closest('#gtile-self'))el.volume=v;});$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
 $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
 (function(){var ids=['hdr','tabs','online','warn','msgwrap','typing','emojibar','fontbar','bar'];
