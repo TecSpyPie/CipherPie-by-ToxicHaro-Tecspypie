@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="37">
+<meta name="app-version" content="38">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -95,7 +95,7 @@ header .st{font-size:12px;color:var(--dim)}
 #fontbar button:hover{background:var(--line)}
 #fontbar button.plain{font-weight:700}
 /* video call filter strip */
-#fxbar{position:absolute;left:0;right:0;bottom:calc(104px + env(safe-area-inset-bottom));z-index:3;display:flex;gap:6px;overflow-x:auto;padding:8px 12px;scrollbar-width:thin;justify-content:flex-start;background:linear-gradient(transparent,#000a 40%,#000a)}
+#fxbar{position:absolute;left:0;right:0;bottom:calc(112px + env(safe-area-inset-bottom));z-index:3;display:flex;gap:6px;overflow-x:auto;padding:8px 12px;scrollbar-width:thin;justify-content:flex-start;background:linear-gradient(transparent,#000a 40%,#000a)}
 #fxbar button{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;flex:0 0 auto;white-space:nowrap}
 #fxbar button.on{background:var(--accent);border-color:var(--accent)}
 #fxbar button.fxclose{background:rgba(255,255,255,.22);font-weight:700;position:sticky;left:0}
@@ -150,7 +150,7 @@ header .st{font-size:12px;color:var(--dim)}
 #localV{position:absolute;right:14px;top:14px;width:104px;height:150px;object-fit:cover;border-radius:12px;border:2px solid rgba(255,255,255,.18);background:#11162a;z-index:2}
 #callTop{position:absolute;left:0;right:0;top:0;padding:16px;z-index:2;background:linear-gradient(#000a,transparent);text-align:center}
 #callTop .nm{font-weight:700;font-size:18px}#callTop .cst{font-size:13px;color:#cbd5ff;margin-top:2px}
-#callControls{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;gap:14px;justify-content:center;padding:22px 16px calc(26px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000c);flex-wrap:wrap}
+#callControls{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;gap:10px;justify-content:center;padding:22px 12px calc(26px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000c);flex-wrap:nowrap;overflow-x:auto}
 .cc{border:0;border-radius:50%;width:56px;height:56px;font-size:22px;cursor:pointer;background:rgba(255,255,255,.16);color:#fff}
 .cc.off{background:#fff;color:#111}.cc.hang{background:var(--red);color:#fff}
 #gtiles{position:absolute;inset:0;display:grid;gap:4px;padding:4px;align-content:stretch;background:#05070f}
