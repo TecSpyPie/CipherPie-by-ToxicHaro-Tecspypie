@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0b1020">
-<meta name="app-version" content="42">
+<meta name="app-version" content="43">
 <meta name="app-mode" content="full">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -486,6 +486,7 @@ html[data-glass="on"] #chatDock{
     <button class="cc" id="ccCam" title="Camera">🎥</button>
     <button class="cc" id="ccScreen" title="Share screen">🖥️</button>
     <button class="cc" id="ccFx" title="Video filter">✨</button>
+    <button class="cc" id="ccBw" title="Call quality" style="font:800 12px/1 system-ui,Arial,sans-serif">HD</button>
     <div id="volwrap" title="Speaker volume">🔊<input type="range" id="vol" min="0" max="100" value="100"></div>
     <button class="cc hang" id="ccHang" title="Hang up">📵</button>
   </div>
@@ -873,7 +874,15 @@ var IS_IOS=/iPhone|iPad|iPod/.test(navigator.userAgent||'')||(navigator.platform
 let currentFilter=(function(){try{return localStorage.getItem('cp.vfx')||'none';}catch(e){return 'none';}})();
 const peers=new Map();   // pid -> {pid,name,pc,stream,polite,makingOffer,ignoreOffer,screenSender,wasCam}
 let gInvite=null;        // incoming ring: {S,from,name,video}
-async function getMedia(video){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:video?{facingMode:'user'}:false});}
+var BW=(function(){try{return localStorage.getItem('cp.bw')||'full';}catch(e){return 'full';}})();
+function bwMax(){return BW==='lite'?150000:(BW==='audio'?1:900000);}
+function bwVideo(){if(BW==='lite')return {facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{max:15}};return {facingMode:'user',width:{ideal:1280},height:{ideal:720}};}
+function bwLabel(){return BW==='full'?'HD':(BW==='lite'?'LITE':'AUD');}
+function setPeerBw(peer){try{var s=peer.pc.getSenders().find(function(x){return x.track&&x.track.kind==='video';});if(s){var p=s.getParameters();if(!p.encodings||!p.encodings.length)p.encodings=[{}];p.encodings[0].maxBitrate=bwMax();s.setParameters(p).catch(function(){});}}catch(e){}}
+function updateBwBtn(){var b=$('#ccBw');if(b){b.textContent=bwLabel();b.title='Call quality: '+(BW==='full'?'Full (HD video)':BW==='lite'?'Lite (small video, saves data)':'Audio only');}}
+function applyBw(){if(typeof localStream!=='undefined'&&localStream){var vt=localStream.getVideoTracks()[0];if(vt)vt.enabled=(BW!=='audio');}peers.forEach(setPeerBw);}
+function bwCycle(){var o=['full','lite','audio'];BW=o[(o.indexOf(BW)+1)%3];try{localStorage.setItem('cp.bw',BW);}catch(e){}updateBwBtn();applyBw();}
+async function getMedia(video){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:(video&&BW!=='audio')?bwVideo():false});}
 /* ---- video filters: run the camera through a canvas so peers see the effect ---- */
 var FX=[["None","none"],["Grayscale","grayscale(1)"],["Noir","grayscale(1) contrast(1.4) brightness(.9)"],["Sepia","sepia(.85)"],["Vintage","sepia(.5) contrast(1.2) brightness(.95) saturate(1.3)"],["Warm","sepia(.3) saturate(1.5)"],["Cool","hue-rotate(170deg) saturate(1.2)"],["Pop","saturate(2) contrast(1.1)"],["Bright","brightness(1.3) contrast(1.05)"],["Night vision","grayscale(1) brightness(1.2) sepia(1) hue-rotate(60deg) saturate(6)"],["Invert","invert(1)"],["Blur","blur(5px)"]];
 function stopFx(){if(fxRAF){cancelAnimationFrame(fxRAF);fxRAF=0;}if(fxVideo){try{fxVideo.pause();}catch(e){}fxVideo.srcObject=null;try{if(fxVideo.parentNode)fxVideo.parentNode.removeChild(fxVideo);}catch(e){}fxVideo=null;}fxCanvas=null;fxCtx=null;}
@@ -915,7 +924,7 @@ function makePeer(pid,name){
   const pc=new RTCPeerConnection({iceServers:ICE});
   const peer={pid,name:name||'friend',pc,stream:null,polite:(callS.pid>pid),makingOffer:false,ignoreOffer:false,screenSender:null,wasCam:false,pendingCands:[],renegotiate:false};
   peers.set(pid,peer);
-  if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));setPeerBw(peer);
   pc.onicecandidate=e=>{if(e.candidate)gsendTo(pid,'ice',{cand:e.candidate});};
   pc.onnegotiationneeded=async()=>{if(!(callS.pid>pid||peer.renegotiate))return;try{peer.makingOffer=true;await pc.setLocalDescription();await gsendTo(pid,'desc',{desc:pc.localDescription});}catch(e){}finally{peer.makingOffer=false;}};
   pc.ontrack=e=>{stopRing();peer.stream=e.streams[0];attachTile(peer);setCallState();};
@@ -1071,7 +1080,7 @@ $('#feedPost').onclick=postFeed;
 $('#feedText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();postFeed();}});
 $('#leave').onclick=()=>{if(active)closeTab(active);};
 $('#btnVideo').onclick=()=>startCall(true);$('#btnVoice').onclick=()=>startCall(false);
-$('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;if($('#ccFx'))$('#ccFx').onclick=toggleFxBar;$('#ccHang').onclick=()=>endCall();
+$('#ccMic').onclick=toggleMic;$('#ccCam').onclick=toggleCam;$('#ccScreen').onclick=shareScreen;if($('#ccFx'))$('#ccFx').onclick=toggleFxBar;$('#ccHang').onclick=()=>endCall();if($('#ccBw'))$('#ccBw').onclick=bwCycle;updateBwBtn();
 $('#vol').oninput=e=>{const v=(+e.target.value)/100;document.querySelectorAll('#gtiles video').forEach(el=>{if(!el.closest('#gtile-self'))el.volume=v;});$('#volwrap').firstChild.textContent=v===0?'🔇':'🔊';};
 $('#inAccept').onclick=acceptCall;$('#inDecline').onclick=declineCall;
 (function(){var ids=['hdr','tabs','online','warn','msgwrap','typing','emojibar','fontbar','bar'];
